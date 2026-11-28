@@ -48,6 +48,9 @@ Then open the PR, fill in the template, and attach evidence. Evidence is
 required for anything touching AWS resources or measured behaviour: test output,
 a CloudWatch log line, a DynamoDB item, a screenshot.
 
+If a PR materially uses an AI tool or outside source, add the tool or source,
+along with what it was used for, to `docs/references.md` in the same PR.
+
 ## Review
 
 - One approval from **anyone other than the author**. Review duty rotates across
