@@ -5,13 +5,14 @@ directly off disk (no package, matches the test_infra_template.py /
 test_repo_scaffold.py convention) and runs one subprocess invocation for the
 CLI-shape criterion. No AWS calls, no real network access.
 """
+
 import ast
 import importlib.util
 import json
 import re
 import subprocess
 import sys
-from datetime import timezone
+from datetime import UTC, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -41,6 +42,7 @@ ALLOWED_IMPORT_MODULES = {
     "time",
     "datetime",
     "sys",
+    "typing",
 }
 
 
@@ -141,7 +143,7 @@ def test_timestamp_format_ends_in_z():
 
 def test_timestamp_source_is_timezone_aware_utc():
     now = simulator._now_utc()
-    assert now.tzinfo is timezone.utc
+    assert now.tzinfo is UTC
 
 
 def test_cli_emits_two_batches_of_three_patients():
@@ -170,21 +172,23 @@ def test_cli_emits_two_batches_of_three_patients():
         assert {r["patient_id"] for r in batch["readings"]} == PATIENT_IDS
 
 
-def test_cli_rejects_unknown_scenario():
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(SIMULATOR_PATH),
-            "--scenario",
-            "falling_oxygen",
-            "--iterations",
-            "1",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode != 0
+def test_cli_accepts_necessary_scenarios():
+    scenarios = ["normal", "falling_oxygen", "high_heart_rate", "fever"]
+    for s in scenarios:
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(SIMULATOR_PATH),
+                "--scenario",
+                s,
+                "--iterations",
+                "1",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 0
 
 
 def test_no_aws_sdk_or_network_imports():

@@ -4,7 +4,6 @@ import random
 import time
 import uuid
 from datetime import UTC, datetime, timezone
-from os import read
 from typing import Literal
 
 PATIENT_IDS = ["P001", "P002", "P003"]
