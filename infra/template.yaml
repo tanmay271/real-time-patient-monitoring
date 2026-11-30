@@ -184,6 +184,50 @@ Resources:
         Variables:
           PATIENTS_TABLE: !Ref PatientsTable
           READINGS_TABLE: !Ref ReadingsTable
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Name: !Sub patient-monitoring-${Env}-http-api
+
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: !Sub patient-monitoring-${Env}-api-tables
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:Scan
+                Resource: !GetAtt PatientsTable.Arn
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub patient-monitoring-${Env}-api
+      CodeUri: ../src/
+      Handler: api.handler.lambda_handler
+      Role: !GetAtt ApiRole.Arn
+      Environment:
+        Variables:
+          PATIENTS_TABLE: !Ref PatientsTable
+      Events:
+        GetPatients:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /patients
   UserPool:
     Type: AWS::Cognito::UserPool
     Properties:
@@ -216,6 +260,10 @@ Resources:
         - ALLOW_REFRESH_TOKEN_AUTH
 
 Outputs:
+  ApiBaseUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+    Description: HTTP API base URL for the API routes
+
   FrontendDistributionDomainName:
     Value: !GetAtt FrontendDistribution.DomainName
     Description: CloudFront domain for the frontend - input to AUT-02 (Cognito callback URL) and API-07 (CORS origin)

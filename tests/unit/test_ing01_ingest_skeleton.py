@@ -248,7 +248,6 @@ def test_role_inline_policy_grants_exactly_the_ingest_table_actions():
 def test_no_resources_belonging_to_other_tasks():
     types = {r["Type"] for r in load_template()["Resources"].values()}
     for forbidden in (
-        "AWS::Serverless::HttpApi",
         "AWS::Serverless::Api",
         "AWS::ApiGatewayV2::Api",
         "AWS::Logs::LogGroup",
