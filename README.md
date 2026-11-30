@@ -85,8 +85,15 @@ python simulator/simulator.py --scenario falling_oxygen \
 **Run the dashboard:**
 
 ```bash
-cd frontend && npm ci && npm run dev
+cd frontend
+cp .env.example .env
+npm ci
+npm run dev
 ```
+
+See [`frontend/README.md`](frontend/README.md) for Node 20 setup, build,
+preview, and hosting upload commands. Set the API base URL in
+`frontend/.env` (copied from `.env.example`) before local development.
 
 **Tear down:**
 
