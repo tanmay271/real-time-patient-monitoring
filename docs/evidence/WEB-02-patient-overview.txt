@@ -1,0 +1,47 @@
+WEB-02 patient overview - verification (2026-11-30, Windows, local run)
+Synthetic data only. The API base URL is a made-up value under the reserved .test
+domain. No stack was deployed: this task changes the frontend only.
+
+=== Build (Node 20.20.2)
+$ npm ci                                   -> 0 vulnerabilities
+$ VITE_API_BASE_URL=https://fake-api.example.test vite build
+vite v6.4.6, 33 modules transformed, built successfully
+
+=== Browser check
+The Vite dev server (Node 20.20.2) served the page to headless Edge, driven over
+the DevTools protocol. Every GET /patients was intercepted in the browser and
+answered with synthetic values that change on each request. Request 4 was
+answered with 500. In request 5, P003 was returned as only patient_id and
+connection_state "unknown". After the first responses a variable was set on
+window; it would be lost if the page reloaded.
+
+Requests 1 and 2 are the development-mode double mount: the first poller is
+stopped and a second one started. Card columns: device | status | heart rate |
+SpO2 | temperature | systolic BP | diastolic BP.
+
+t=  0.3s request 1: GET https://fake-api.example.test/patients -> 200
+t=  0.3s request 2: GET https://fake-api.example.test/patients -> 200
+t=  0.8s page after request 1: {"marker":null,"cards":["P001: DEV-P001-01 | normal | 72 bpm | 97% | 36.7 °C | 120 mmHg | 78 mmHg","P002: DEV-P002-01 | normal | 82 bpm | 96% | 36.7 °C | 120 mmHg | 78 mmHg","P003: DEV-P003-01 | normal | 92 bpm | 95% | 36.7 °C | 120 mmHg | 78 mmHg"]}
+t=  0.8s page after request 2: {"marker":null,"cards":["P001: DEV-P001-01 | normal | 72 bpm | 97% | 36.7 °C | 120 mmHg | 78 mmHg","P002: DEV-P002-01 | normal | 82 bpm | 96% | 36.7 °C | 120 mmHg | 78 mmHg","P003: DEV-P003-01 | normal | 92 bpm | 95% | 36.7 °C | 120 mmHg | 78 mmHg"]}
+window marker set
+t=  3.3s request 3: GET https://fake-api.example.test/patients -> 200
+t=  3.8s page after request 3: {"marker":"set-after-first-load","cards":["P001: DEV-P001-01 | normal | 73 bpm | 96% | 36.8 °C | 121 mmHg | 79 mmHg","P002: DEV-P002-01 | normal | 83 bpm | 95% | 36.8 °C | 121 mmHg | 79 mmHg","P003: DEV-P003-01 | normal | 93 bpm | 94% | 36.8 °C | 121 mmHg | 79 mmHg"]}
+t=  6.3s request 4: GET https://fake-api.example.test/patients -> 500
+t=  6.8s page after request 4: {"marker":"set-after-first-load","cards":["P001: DEV-P001-01 | normal | 73 bpm | 96% | 36.8 °C | 121 mmHg | 79 mmHg","P002: DEV-P002-01 | normal | 83 bpm | 95% | 36.8 °C | 121 mmHg | 79 mmHg","P003: DEV-P003-01 | normal | 93 bpm | 94% | 36.8 °C | 121 mmHg | 79 mmHg"]}
+t=  9.3s request 5: GET https://fake-api.example.test/patients -> 200
+t=  9.8s page after request 5: {"marker":"set-after-first-load","cards":["P001: DEV-P001-01 | normal | 75 bpm | 94% | 37.0 °C | 123 mmHg | 81 mmHg","P002: DEV-P002-01 | normal | 85 bpm | 93% | 37.0 °C | 123 mmHg | 81 mmHg","P003: — | — | — | — | — | — | —"]}
+t= 12.3s request 6: GET https://fake-api.example.test/patients -> 200
+t= 12.8s page after request 6: {"marker":"set-after-first-load","cards":["P001: DEV-P001-01 | normal | 76 bpm | 93% | 37.1 °C | 124 mmHg | 82 mmHg","P002: DEV-P002-01 | normal | 86 bpm | 92% | 37.1 °C | 124 mmHg | 82 mmHg","P003: DEV-P003-01 | normal | 96 bpm | 91% | 37.1 °C | 124 mmHg | 82 mmHg"]}
+t= 15.3s request 7: GET https://fake-api.example.test/patients -> 200
+t= 15.8s page after request 7: {"marker":"set-after-first-load","cards":["P001: DEV-P001-01 | normal | 77 bpm | 92% | 37.2 °C | 125 mmHg | 83 mmHg","P002: DEV-P002-01 | normal | 87 bpm | 91% | 37.2 °C | 125 mmHg | 83 mmHg","P003: DEV-P003-01 | normal | 97 bpm | 90% | 37.2 °C | 125 mmHg | 83 mmHg"]}
+requests: 7; top-level page navigations: 1
+
+=== Result
+All three patients were on screen at every sample. Values changed between polls
+with the window variable intact and one top-level navigation (the initial load).
+Polls were 3 s apart. After the failed poll the last values stayed, and the next
+poll updated them. Slow and hung requests are covered by
+tests/unit/test_web02_patient_overview.py.
+
+Not covered here: a live call from a browser to a deployed API, which needs a
+CORS rule (API-07, scoped to the CloudFront origin).
