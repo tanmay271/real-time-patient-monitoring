@@ -228,6 +228,19 @@ Resources:
             ApiId: !Ref HttpApi
             Method: GET
             Path: /patients
+
+  IngestLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/patient-monitoring-${Env}-ingest"
+      RetentionInDays: 7
+      
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/patient-monitoring-${Env}-api"
+      RetentionInDays: 7
+
   UserPool:
     Type: AWS::Cognito::UserPool
     Properties:

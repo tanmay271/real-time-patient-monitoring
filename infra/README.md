@@ -57,6 +57,12 @@ the route returns `500 INTERNAL_ERROR` with the safe message `unexpected
 failure`; it does not return a partial list. The route has no authorizer until
 `AUT-03` adds the Cognito JWT authorizer.
 
+## CloudWatch log retention (`OPS-02`)
+
+The stack explicitly manages each Lambda function's CloudWatch log group with a
+seven-day retention period. Because the log groups are stack-managed resources,
+`sam delete` removes them together with the rest of the contributor's stack.
+
 ## Teardown
 
 Remove a contributor's main stack with:
