@@ -9,15 +9,21 @@ able to touch each other's resources.
 
 ## Deploy
 
-Deploy a contributor's isolated stack with:
+From the repository root, deploy a contributor's isolated stack with:
 
 ```text
-sam build && sam deploy --parameter-overrides Env=<your-name>
+sam build -t infra/template.yaml
+sam deploy -t .aws-sam/build/template.yaml --stack-name patient-monitoring-<your-name> --region us-east-1 --resolve-s3 --capabilities CAPABILITY_IAM --parameter-overrides Env=<your-name>
 ```
 
 A one-off, task-scoped stack (used for a single task's deploy-and-verify
-step, then torn down) is deployed the same way but with a task suffix on
-both `Env` and the stack name, e.g. `Env=<your-name>-inf01`. See
+step, then torn down) uses the same build command and this deploy command:
+
+```text
+sam deploy -t .aws-sam/build/template.yaml --stack-name patient-monitoring-<your-name>-<taskid> --region us-east-1 --resolve-s3 --capabilities CAPABILITY_IAM --parameter-overrides Env=<your-name>-<taskid>
+```
+
+See
 "Scoping approach" below for why the IAM policy has to know about this
 second naming shape too.
 
