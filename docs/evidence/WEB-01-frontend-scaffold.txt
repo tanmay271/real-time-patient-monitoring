@@ -1,0 +1,52 @@
+WEB-01 frontend scaffold - verification (2026-11-29, Windows, local run)
+The API base URL used below is a made-up value under the reserved .test domain.
+Scripts were run as the Vite command each one names, invoked directly with the
+Node 20 binary (the machine default is a newer Node).
+
+$ node --version
+v20.20.2
+
+$ npm ci
+added 66 packages, and audited 67 packages in 3s
+found 0 vulnerabilities
+
+=== VITE_API_BASE_URL not set (no .env file)
+$ npm run build   (vite build)
+vite v6.4.6 building for production...
+transforming...
+✓ 28 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  0.34 kB │ gzip:  0.24 kB
+dist/assets/index-COZpoduC.js  144.33 kB │ gzip: 46.43 kB
+✓ built in 415ms
+built files containing the made-up host: 0
+$ App rendered through the Vite module loader
+<main><h1>Patient Monitoring Dashboard</h1><p>API base URL is not configured.</p><footer><p>All patient data in this project is synthetic; no real or de-identified patient data is used. Patient IDs are invented. This application is an educational prototype, not a medical device, and has not been validated. Alert thresholds are project settings, not medical guidance.</p></footer></main>
+$ npm run dev   (vite), page loaded in headless Edge
+GET http://localhost:5173/ -> 200
+<div id="root"><main><h1>Patient Monitoring Dashboard</h1><p>API base URL is not configured.</p><footer><p>All patient data in this project is synthetic; no real or de-identified patient data is used. Patient IDs are invented. This application is an educational prototype, not a medical device, and has not been validated. Alert thresholds are project settings, not medical guidance.</p></footer></main></div>
+$ second `npm run dev` while the first is running
+Error: Port 5173 is already in use
+
+=== VITE_API_BASE_URL=https://fake-api.example.test
+$ npm run build   (vite build)
+vite v6.4.6 building for production...
+transforming...
+✓ 28 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  0.34 kB │ gzip:  0.24 kB
+dist/assets/index-DYbJlzvl.js  144.53 kB │ gzip: 46.57 kB
+✓ built in 414ms
+built files containing the made-up host: 1
+$ App rendered through the Vite module loader
+<main><h1>Patient Monitoring Dashboard</h1><p>API base URL is configured.</p><footer><p>All patient data in this project is synthetic; no real or de-identified patient data is used. Patient IDs are invented. This application is an educational prototype, not a medical device, and has not been validated. Alert thresholds are project settings, not medical guidance.</p></footer></main>
+$ npm run dev   (vite), page loaded in headless Edge
+GET http://localhost:5173/ -> 200
+<div id="root"><main><h1>Patient Monitoring Dashboard</h1><p>API base URL is configured.</p><footer><p>All patient data in this project is synthetic; no real or de-identified patient data is used. Patient IDs are invented. This application is an educational prototype, not a medical device, and has not been validated. Alert thresholds are project settings, not medical guidance.</p></footer></main></div>
+$ second `npm run dev` while the first is running
+Error: Port 5173 is already in use
+
+$ npm run preview   (vite preview, last build)
+GET http://localhost:4173/ -> 200

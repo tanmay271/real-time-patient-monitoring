@@ -26,6 +26,9 @@ Accessed November 28, 2026.
 | pytest | Running the project’s Python unit and acceptance tests | https://docs.pytest.org/en/stable/ |
 | Moto | Mocking AWS services, particularly DynamoDB, during unit testing | https://docs.getmoto.org/en/latest/ |
 | PyYAML | Parsing the SAM/CloudFormation template in infrastructure tests | https://pyyaml.org/wiki/PyYAMLDocumentation |
+| React | Building the dashboard user interface (accessed November 29, 2026) | https://react.dev/ |
+| Vite | Developing and building the frontend (accessed November 29, 2026) | https://vite.dev/ |
+| Vite React plugin | Enabling React support in the Vite frontend (accessed November 29, 2026) | https://github.com/vitejs/vite-plugin-react |
 
 Accessed November 28, 2026.
 
