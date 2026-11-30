@@ -188,6 +188,11 @@ def test_connection_state_thresholds(api_import, age_seconds, expected):
         "2026-11-17T14:00:00+00:00",
         "2026-11-17T14:00:00+05:00Z",
         "2026-13-17T14:00:00Z",
+        "2026-11-17X14:00:00Z",
+        "2026-11-17 14:00:00Z",
+        "20261117T140000Z",
+        "2026-11-17T14Z",
+        "2026-11-17T14:00:00.500Z",
         None,
         1794925323,
     ],
@@ -221,6 +226,20 @@ def test_stored_connection_state_is_ignored(handler, table):
     _seed(table, items)
     states = [p["connection_state"] for p in _body(_invoke(handler))]
     assert states == ["connected", "delayed", "disconnected"]
+
+
+def test_scan_is_strongly_consistent(handler, table, monkeypatch):
+    _seed(table, _three_items())
+    real = handler._patients_table()
+    calls = []
+
+    def scan(**kwargs):
+        calls.append(kwargs)
+        return real.scan(**kwargs)
+
+    monkeypatch.setattr(handler, "_patients_table", lambda: SimpleNamespace(scan=scan))
+    assert _invoke(handler)["statusCode"] == 200
+    assert calls == [{"ConsistentRead": True}]
 
 
 def test_request_does_not_write_to_the_table(handler, table):
