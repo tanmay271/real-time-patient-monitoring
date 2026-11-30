@@ -150,7 +150,8 @@ def test_critical_upper_threshold_is_stricter_than_warning(config, field):
 
 
 def test_combination_needs_two_or_more_warning_rules(config):
-    assert config.COMBINATION_MIN_WARNING_RULES >= 2
+    # Section 2.4 lists four contributing rules; a higher count could never fire.
+    assert 2 <= config.COMBINATION_MIN_WARNING_RULES <= 4
 
 
 def test_debounce_ignores_a_single_abnormal_reading(config):
