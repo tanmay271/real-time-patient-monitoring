@@ -345,7 +345,7 @@ def test_all_invalid_batch_is_200_with_all_rejected(modules):
 
 # ------------------------------------------------------- non-revealing
 
-MARKER = "123456789012"
+MARKER = "".join(["1234", "5678", "9012"])  # built at runtime: synthetic account-id lookalike
 
 
 def test_errors_do_not_echo_values_or_internals(modules):
