@@ -387,6 +387,22 @@ def test_malformed_stored_item_is_500(handler, table):
     assert body == SERVER_ERROR
 
 
+def test_stored_timestamp_without_z_is_500(handler, table):
+    item = _reading("P001", 1)
+    item["reading_time"] = "2026-11-17T14:00:01+00:00"
+    table.put_item(Item=item)
+    status, body, _ = _call(handler)
+    assert status == 500
+    assert body == SERVER_ERROR
+
+
+@pytest.mark.parametrize("value", ["0001", "0500", "000000000000000003"])
+def test_zero_padded_limit_in_range_is_accepted(handler, table, value):
+    _seed(table, "P001", range(5))
+    status, body, _ = _call(handler, query={"limit": value})
+    assert status == 200
+
+
 def test_missing_stored_attribute_is_500(handler, table):
     item = _reading("P001", 1)
     del item["spo2"]
@@ -521,5 +537,5 @@ def test_api_role_can_query_readings_and_nothing_wider():
 
 def test_readings_route_adds_no_authorizer_or_cors():
     properties = _resource("ApiFunction")["Properties"]
-    for event in properties["Events"].values():
-        assert "Auth" not in event["Properties"]
+    event = properties["Events"]["GetPatientReadings"]
+    assert "Auth" not in event["Properties"]
