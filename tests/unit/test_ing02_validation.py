@@ -137,7 +137,6 @@ def test_validate_batch_returns_valid_readings_and_errors(modules):
     "{}", '{"readings": null}', '{"readings": {}}', '{"readings": "x"}',
     '{"reading": []}', '{"readings": []}',
     '{"readings": [{"spo2": NaN}]}', '{"readings": [Infinity]}',
-    '{"readings": [1' + "0" * 5000 + "]}",
 ])
 def test_malformed_batches_return_400(modules, body):
     assert_batch_error(call(modules, body))
@@ -306,7 +305,7 @@ def test_missing_field_rejected(modules, field):
 
 def test_extra_field_rejected(modules):
     error = rejected_one(modules, make_reading(oxygen=97))
-    assert "oxygen" in error["message"]
+    assert error["message"] == "readings[0] contains an unexpected field"
 
 
 @pytest.mark.parametrize("item", [None, 5, "x", [], [make_reading()]])
@@ -396,3 +395,34 @@ def test_handler_does_not_touch_dynamodb(modules):
     handler, _ = modules
     assert not hasattr(handler, "boto3")
     assert ok_body(call(modules, batch(make_reading())))["accepted"] == 1
+
+
+# ------------------------------------------- parser limits stay item/batch-level
+
+
+def test_oversized_integer_rejects_only_that_reading(modules):
+    huge = "9" * 5001
+    body = '{"readings": [%s, %s]}' % (
+        json.dumps(make_reading(0)),
+        json.dumps(make_reading(1)).replace('"heart_rate": 72', '"heart_rate": ' + huge),
+    )
+    result = ok_body(call(modules, body))
+    assert result["accepted"] == 1 and result["rejected"] == 1
+    assert result["errors"][0]["index"] == 1
+    assert "heart_rate" in result["errors"][0]["message"]
+
+
+def test_oversized_integer_as_reading_is_item_error(modules):
+    result = ok_body(call(modules, '{"readings": [1' + "0" * 5000 + "]}"))
+    assert result["rejected"] == 1
+
+
+def test_deeply_nested_malformed_json_is_400(modules):
+    assert_batch_error(call(modules, "[" * 100000))
+    assert_batch_error(call(modules, '{"readings": ' + "[" * 100000))
+
+
+def test_unknown_field_name_is_not_echoed(modules):
+    key = f"arn:aws:iam::{MARKER}:role/x"
+    error = rejected_one(modules, make_reading(**{key: 1}))
+    assert MARKER not in error["message"] and "arn:" not in error["message"]

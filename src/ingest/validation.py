@@ -41,6 +41,15 @@ TEMPERATURE_MIN = Decimal("34.0")
 TEMPERATURE_MAX = Decimal("41.0")
 
 
+_OVERSIZED_INTEGER = object()  # marks an integer too long to be any valid field
+
+
+def _parse_int(text):
+    if len(text) > 18:
+        return _OVERSIZED_INTEGER
+    return int(text)
+
+
 def _reject_json_constant(_value):
     raise ValueError("non-standard JSON constant")
 
@@ -56,9 +65,9 @@ def _validate_reading(reading, index):
     for field in READING_FIELDS:
         if field not in reading:
             return _reading_error(index, field, "is required")
-    unexpected = sorted(set(reading) - set(READING_FIELDS))
+    unexpected = set(reading) - set(READING_FIELDS)
     if unexpected:
-        return _reading_error(index, str(unexpected[0]), "is not an allowed field")
+        return f"readings[{index}] contains an unexpected field"
 
     reading_id = reading["reading_id"]
     if not isinstance(reading_id, str) or not READING_ID_PATTERN.fullmatch(reading_id):
@@ -116,8 +125,9 @@ def validate_batch(body_text):
             body_text,
             parse_float=Decimal,
             parse_constant=_reject_json_constant,
+            parse_int=_parse_int,
         )
-    except (ValueError, InvalidOperation):
+    except (ValueError, InvalidOperation, RecursionError):
         raise BatchError("request body must be valid JSON") from None
 
     if not isinstance(body, dict):
