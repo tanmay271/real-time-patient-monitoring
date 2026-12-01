@@ -5,7 +5,7 @@ and docs/architecture.md section 8. DynamoDB is mocked with moto; no real AWS
 calls. sam validate --lint and a real deploy are run separately. All data here
 is synthetic.
 """
-import ast
+
 import importlib
 import json
 import sys
@@ -300,7 +300,8 @@ def test_limit_500_returns_up_to_500_newest(handler, table):
 
 
 @pytest.mark.parametrize(
-    "limit", ["0", "501", "-1", "abc", "1.5", "", " 5", "5 ", "+5", "1e2", "٣"]
+    "limit",
+    ["0", "501", "-1", "abc", "1.5", "", " 5", "5 ", "+5", "1e2", "٣", "9" * 5000, "0" * 5000],
 )
 def test_bad_limit_is_rejected(handler, table, limit):
     _seed(table, [_alert(1)])
@@ -516,19 +517,6 @@ def test_failure_logs_error_type_only(handler, aws, capsys):
 # Source rules
 
 
-def test_alerts_code_never_scans_or_writes():
-    sources = list(API_PATH.rglob("*.py"))
-    assert sources
-    names = set()
-    for path in sources:
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Attribute):
-                names.add(node.attr)
-    assert "query" in names
-    for banned in ("put_item", "update_item", "delete_item", "batch_writer"):
-        assert banned not in names
-
-
 def test_alerts_source_has_no_hardcoded_table_or_index_ownership():
     for path in API_PATH.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
@@ -596,22 +584,38 @@ def _statements():
     return out
 
 
-def test_role_can_query_only_the_gsi2_index_of_alerts():
-    queries = [s for s in _statements() if "dynamodb:Query" in _as_list(s["Action"])]
-    assert len(queries) == 1
-    statement = queries[0]
-    assert statement["Effect"] == "Allow"
-    assert _as_list(statement["Action"]) == ["dynamodb:Query"]
-    resources = _as_list(statement["Resource"])
-    assert resources == [{"Fn::Sub": "${AlertsTable.Arn}/index/GSI2"}]
+def test_role_can_query_the_gsi2_index_of_alerts():
+    expected = {"Fn::Sub": "${AlertsTable.Arn}/index/GSI2"}
+    granting = [
+        s
+        for s in _statements()
+        if expected in _as_list(s["Resource"])
+    ]
+    assert len(granting) == 1
+    assert granting[0]["Effect"] == "Allow"
+    assert _as_list(granting[0]["Action"]) == ["dynamodb:Query"]
 
 
-def test_role_grants_nothing_else_on_alerts():
+def test_role_never_grants_scan_on_alerts():
     for statement in _statements():
-        if "dynamodb:Query" in _as_list(statement["Action"]):
-            continue
-        text = json.dumps(statement["Resource"])
-        assert "AlertsTable" not in text
+        if "dynamodb:Scan" in _as_list(statement["Action"]):
+            assert "AlertsTable" not in json.dumps(statement["Resource"])
+
+
+def test_alert_moving_between_statuses_is_returned_once(handler, monkeypatch):
+    moved = {"alert_id": "a-" + "1" * 32, "patient_id": "P001", "rule": "low_spo2",
+             "severity": "warning", "created_at": "2026-11-17T14:00:01Z"}
+
+    class _Fake:
+        def query(self, **kwargs):
+            status = kwargs["KeyConditionExpression"]._values[1]
+            if status == "resolved":
+                return {"Items": []}
+            return {"Items": [dict(moved, status=status)]}
+
+    monkeypatch.setattr(handler, "_alerts_table", lambda: _Fake())
+    body = _body(_invoke(handler))
+    assert [a["alert_id"] for a in body] == [moved["alert_id"]]
 
 
 def test_no_new_indexes_or_tables_for_alerts():

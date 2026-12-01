@@ -75,6 +75,15 @@ The stack explicitly manages each Lambda function's CloudWatch log group with a
 seven-day retention period. Because the log groups are stack-managed resources,
 `sam delete` removes them together with the rest of the contributor's stack.
 
+## GET /alerts (API-05)
+
+`GET /alerts` reads alerts with `Query` on `GSI2` (never Scan), with optional
+`status` and `limit` query parameters. For alerts the API role's
+`dynamodb:Query` is scoped to the GSI2 index, not the whole `alerts` table.
+GSI2 is eventually consistent, so a poll right after a status change can briefly
+be stale. The route has no authorizer until `AUT-03`; browser access needs
+`API-07`.
+
 ## Teardown
 
 Remove a contributor's main stack with:

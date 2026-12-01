@@ -1,0 +1,29 @@
+API-05 evidence: GET /alerts on scratch stack (Env=tanmay-api05), synthetic data only.
+Four alerts (a-1..a-4) were written to the stack's alerts table; the API base URL, account and
+resource identifiers are omitted. The stack and its log groups were deleted after the calls.
+
+--- GET /alerts
+HTTP/1.1 200 OK
+[{"alert_id":"a-4","patient_id":"P002","rule":"low_spo2","severity":"warning","status":"active","created_at":"2026-11-17T14:00:04Z","acknowledged_by":null,"acknowledged_at":null,"resolved_at":null},{"alert_id":"a-3","patient_id":"P001","rule":"low_spo2","severity":"warning","status":"resolved","created_at":"2026-11-17T14:00:03Z","acknowledged_by":null,"acknowledged_at":null,"resolved_at":null},{"alert_id":"a-2","patient_id":"P003","rule":"low_spo2","severity":"warning","status":"acknowledged","created_at":"2026-11-17T14:00:02Z","acknowledged_by":null,"acknowledged_at":null,"resolved_at":null},{"alert_id":"a-1","patient_id":"P002","rule":"low_spo2","severity":"warning","status":"active","created_at":"2026-11-17T14:00:01Z","acknowledged_by":null,"acknowledged_at":null,"resolved_at":null}]
+--- GET /alerts?status=active
+HTTP/1.1 200 OK
+[{"alert_id":"a-4","patient_id":"P002","rule":"low_spo2","severity":"warning","status":"active","created_at":"2026-11-17T14:00:04Z","acknowledged_by":null,"acknowledged_at":null,"resolved_at":null},{"alert_id":"a-1","patient_id":"P002","rule":"low_spo2","severity":"warning","status":"active","created_at":"2026-11-17T14:00:01Z","acknowledged_by":null,"acknowledged_at":null,"resolved_at":null}]
+--- GET /alerts?status=resolved&limit=1
+HTTP/1.1 200 OK
+[{"alert_id":"a-3","patient_id":"P001","rule":"low_spo2","severity":"warning","status":"resolved","created_at":"2026-11-17T14:00:03Z","acknowledged_by":null,"acknowledged_at":null,"resolved_at":null}]
+--- GET /alerts?status=bogus
+HTTP/1.1 400 Bad Request
+{"error":{"code":"INVALID_QUERY_PARAM","message":"status must be active, acknowledged, or resolved"}}
+--- GET /alerts?limit=501
+HTTP/1.1 400 Bad Request
+{"error":{"code":"INVALID_QUERY_PARAM","message":"limit must be between 1 and 500"}}
+--- api log lines
+{"request_id":"fbf8d2ec-da8c-44bf-ad08-dcb6efc0ffd2","route":"GET /alerts","status_code":200,"duration_ms":1259}
+{"request_id":"334f5b95-65ba-43be-9422-7e640e6ef15b","route":"GET /alerts","status_code":200,"duration_ms":174}
+{"request_id":"1706e344-3ff3-4c2b-a272-1001b2e2e269","route":"GET /alerts","status_code":200,"duration_ms":16}
+{"request_id":"1f5b9f3f-b38b-4d50-86e1-d6637bb22881","route":"GET /alerts","status_code":400,"duration_ms":0}
+{"request_id":"97a89dd3-0b86-4cac-8338-6ce0b036b189","route":"GET /alerts","status_code":400,"duration_ms":0}
+	- Deleting Cloudformation stack patient-monitoring-tanmay-api05
+Deleted successfully
+Stack describe after delete: stack does not exist (deleted).
+done
