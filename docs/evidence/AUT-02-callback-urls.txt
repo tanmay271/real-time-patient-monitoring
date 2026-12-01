@@ -1,0 +1,26 @@
+AUT-02 deploy evidence (scratch stack patient-monitoring-tanmay-aut02, us-east-1, Env=tanmay-aut02; identifiers redacted)
+Command: aws cognito-idp describe-user-pool-client (selected fields)
+{
+    "CallbackURLs": [
+        "http://localhost:5173/",
+        "https://<DIST>.cloudfront.net/"
+    ],
+    "LogoutURLs": [
+        "http://localhost:5173/",
+        "https://<DIST>.cloudfront.net/"
+    ],
+    "AllowedOAuthFlows": [
+        "code"
+    ],
+    "AllowedOAuthFlowsUserPoolClient": true,
+    "AllowedOAuthScopes": [
+        "email",
+        "openid"
+    ],
+    "SupportedIdentityProviders": [
+        "COGNITO"
+    ],
+    "HasSecret": null
+}
+
+ClientSecret absent (HasSecret null). Stack deleted after verification.
