@@ -217,6 +217,9 @@ Resources:
               - Effect: Allow
                 Action: dynamodb:Scan
                 Resource: !GetAtt PatientsTable.Arn
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !GetAtt ReadingsTable.Arn
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -228,6 +231,7 @@ Resources:
       Environment:
         Variables:
           PATIENTS_TABLE: !Ref PatientsTable
+          READINGS_TABLE: !Ref ReadingsTable
       Events:
         GetPatients:
           Type: HttpApi
@@ -235,6 +239,12 @@ Resources:
             ApiId: !Ref HttpApi
             Method: GET
             Path: /patients
+        GetPatientReadings:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /patients/{patient_id}/readings
 
   IngestLogGroup:
     Type: AWS::Logs::LogGroup

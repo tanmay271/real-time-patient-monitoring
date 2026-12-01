@@ -55,16 +55,19 @@ developer policy pattern.
 
 ## API function (`API-03`)
 
-The `ApiFunction` serves `GET /patients` through the shared HTTP API. It reads
-the bounded current-state collection from `PATIENTS_TABLE` with a strongly
+The `ApiFunction` serves `GET /patients` and
+`GET /patients/{patient_id}/readings` through the shared HTTP API. It reads the
+bounded current-state collection from `PATIENTS_TABLE` with a strongly
 consistent Scan, then derives `connection_state` from `latest_reading_at` for
-each response. The function role grants `dynamodb:Scan` only on
-`PatientsTable`. `ApiBaseUrl` is the API base URL stack output.
+each response. The readings route queries `READINGS_TABLE` by `patient_id`,
+with optional `reading_time` bounds. The function role grants
+`dynamodb:Scan` only on `PatientsTable` and `dynamodb:Query` only on
+`ReadingsTable`. `ApiBaseUrl` is the API base URL stack output.
 
 If one of the three synthetic current-state records is missing or incomplete,
 the route returns `500 INTERNAL_ERROR` with the safe message `unexpected
-failure`; it does not return a partial list. The route has no authorizer until
-`AUT-03` adds the Cognito JWT authorizer.
+failure`; it does not return a partial list. Neither route has an authorizer
+until `AUT-03` adds the Cognito JWT authorizer.
 
 ## CloudWatch log retention (`OPS-02`)
 

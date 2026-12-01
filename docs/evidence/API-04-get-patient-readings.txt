@@ -1,0 +1,39 @@
+API-04 — GET /patients/{patient_id}/readings
+Date: 2026-12-01 (UTC). Region us-east-1. Account IDs and the API ID are redacted.
+Synthetic data only.
+
+## Build and deploy (scratch stack)
+
+sam build -t infra/template.yaml --build-dir <build-dir>
+sam deploy -t <build-dir>/template.yaml \
+  --stack-name patient-monitoring-tanmay-api04 --region us-east-1 \
+  --resolve-s3 --capabilities CAPABILITY_IAM \
+  --parameter-overrides Env=tanmay-api04
+
+Result: Successfully created/updated stack. Seven P001 readings and one P002
+reading were written to the scratch readings table, then the route was called
+over HTTPS without credentials (no authorizer exists before AUT-03).
+
+--- GET /patients/P001/readings?limit=2
+HTTP 200 application/json
+[{"reading_id":"r-00000000000000000000000000000007","patient_id":"P001","device_id":"DEV-P001-01","timestamp":"2026-11-17T14:00:07Z","heart_rate":77,"spo2":98,"systolic_bp":118,"diastolic_bp":76,"temperature_c":36.7},{"reading_id":"r-00000000000000000000000000000006","patient_id":"P001","device_id":"DEV-P001-01","timestamp":"2026-11-17T14:00:06Z","heart_rate":76,"spo2":98,"systolic_bp":118,"diastolic_bp":76,"temperature_c":36.7}]
+--- GET /patients/P001/readings?start=2026-11-17T14:00:03Z&end=2026-11-17T14:00:05Z
+HTTP 200 application/json
+[{"reading_id":"r-00000000000000000000000000000005","patient_id":"P001","device_id":"DEV-P001-01","timestamp":"2026-11-17T14:00:05Z","heart_rate":75,"spo2":98,"systolic_bp":118,"diastolic_bp":76,"temperature_c":36.7},{"reading_id":"r-00000000000000000000000000000004","patient_id":"P001","device_id":"DEV-P001-01","timestamp":"2026-11-17T14:00:04Z","heart_rate":74,"spo2":98,"systolic_bp":118,"diastolic_bp":76,"temperature_c":36.7},{"reading_id":"r-00000000000000000000000000000003","patient_id":"P001","device_id":"DEV-P001-01","timestamp":"2026-11-17T14:00:03Z","heart_rate":73,"spo2":98,"systolic_bp":118,"diastolic_bp":76,"temperature_c":36.7}]
+--- GET /patients/P002/readings
+HTTP 200 application/json
+[{"reading_id":"r-00000000000000000000000000000063","patient_id":"P002","device_id":"DEV-P002-01","timestamp":"2026-11-17T14:00:03Z","heart_rate":60,"spo2":97,"systolic_bp":120,"diastolic_bp":80,"temperature_c":36.5}]
+--- GET /patients/P003/readings
+HTTP 200 application/json
+[]
+--- GET /patients/P001/readings?limit=501
+HTTP 400 application/json
+{"error":{"code":"INVALID_QUERY_PARAM","message":"limit must be between 1 and 500"}}
+--- GET /patients/P001/readings?start=2026-11-17T14:00:05Z&end=2026-11-17T14:00:03Z
+HTTP 400 application/json
+{"error":{"code":"INVALID_QUERY_PARAM","message":"start must not be later than end"}}
+--- GET /patients/P004/readings
+HTTP 404 application/json
+{"error":{"code":"NOT_FOUND","message":"patient not found"}}
+
+Stack deleted after verification.
