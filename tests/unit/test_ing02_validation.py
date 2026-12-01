@@ -11,6 +11,7 @@ import copy
 import importlib
 import json
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -124,7 +125,7 @@ def test_validate_batch_returns_valid_readings_and_errors(modules):
     good = make_reading(0)
     bad = make_reading(1, spo2=49)
     valid, errors = validation.validate_batch(json.dumps(batch(good, bad)))
-    assert valid == [good]
+    assert valid == [json.loads(json.dumps(good), parse_float=Decimal)]
     assert [e["index"] for e in errors] == [1]
 
 
