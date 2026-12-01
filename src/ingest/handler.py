@@ -2,6 +2,10 @@
 
 import json
 import os
+import base64
+import binascii
+
+from ingest import validation
 
 
 def table_names():
@@ -13,20 +17,35 @@ def table_names():
 
 
 def lambda_handler(event, context):
-    """Return the not-yet-implemented ingestion response.
+    """Validate an ingestion batch; readings are not persisted until ING-03.
 
-    Later ingestion tasks read the table names through ``table_names()``.
+    Request counts and the structured log line are added with ING-06.
     """
+    try:
+        body_text = event.get("body")
+        if event.get("isBase64Encoded"):
+            try:
+                body_text = base64.b64decode(body_text, validate=True).decode("utf-8")
+            except (binascii.Error, UnicodeDecodeError, TypeError, ValueError):
+                raise validation.BatchError("request body must be valid base64-encoded UTF-8") from None
+
+        valid_readings, errors = validation.validate_batch(body_text)
+        response = {
+            "accepted": len(valid_readings),
+            "rejected": len(errors),
+            "duplicate": 0,
+            "errors": errors,
+        }
+        status_code = 200
+    except validation.BatchError as exc:
+        response = {"error": {"code": "INVALID_BATCH", "message": exc.message}}
+        status_code = 400
+    except Exception:
+        response = {"error": {"code": "INTERNAL_ERROR", "message": "unexpected failure"}}
+        status_code = 500
 
     return {
-        "statusCode": 500,
+        "statusCode": status_code,
         "headers": {"Content-Type": "application/json"},
-        "body": json.dumps(
-            {
-                "error": {
-                    "code": "INTERNAL_ERROR",
-                    "message": "ingestion is not implemented yet",
-                }
-            }
-        ),
+        "body": json.dumps(response),
     }
