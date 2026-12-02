@@ -1,0 +1,45 @@
+API-06 scratch stack verification (stack patient-monitoring-tanmay-api06, us-east-1, deleted afterwards).
+The HTTP call is unauthenticated because the authorizer belongs to AUT-03; the Lambda was also invoked directly with synthetic claims to exercise IAM and DynamoDB. Synthetic data only.
+
+HTTP PATCH /alerts/{id} (no credentials) -> 401
+{"error":{"code":"UNAUTHENTICATED","message":"authentication is required"}}
+LAMBDA resolve on active -> {"statusCode": 400, "headers": {"Content-Type": "application/json"}, "body": "{\"error\":{\"code\":\"INVALID_ALERT_TRANSITION\",\"message\":\"resolve requires an acknowledged alert\"}}"}
+LAMBDA acknowledge -> {"statusCode": 200, "headers": {"Content-Type": "application/json"}, "body": "{\"alert_id\":\"a-5d21e9ab34cd56ef7890ab12cd34ef56\",\"patient_id\":\"P002\",\"rule\":\"low_spo2\",\"severity\":\"critical\",\"status\":\"acknowledged\",\"created_at\":\"2026-11-17T14:22:10Z\",\"acknowledged_by\":\"operator@example.test\",\"acknowledged_at\":\"2026-12-02T00:27:06Z\",\"resolved_at\":null}"}
+LAMBDA acknowledge again -> {"statusCode": 400, "headers": {"Content-Type": "application/json"}, "body": "{\"error\":{\"code\":\"INVALID_ALERT_TRANSITION\",\"message\":\"acknowledge requires an active alert\"}}"}
+LAMBDA resolve -> {"statusCode": 200, "headers": {"Content-Type": "application/json"}, "body": "{\"alert_id\":\"a-5d21e9ab34cd56ef7890ab12cd34ef56\",\"patient_id\":\"P002\",\"rule\":\"low_spo2\",\"severity\":\"critical\",\"status\":\"resolved\",\"created_at\":\"2026-11-17T14:22:10Z\",\"acknowledged_by\":\"operator@example.test\",\"acknowledged_at\":\"2026-12-02T00:27:06Z\",\"resolved_at\":\"2026-12-02T00:27:28Z\"}"}
+LAMBDA acknowledge, no identity -> {"statusCode": 401, "headers": {"Content-Type": "application/json"}, "body": "{\"error\":{\"code\":\"UNAUTHENTICATED\",\"message\":\"authentication is required\"}}"}
+STORED -> {
+    "Item": {
+        "acknowledged_at": {
+            "S": "2026-12-02T00:27:06Z"
+        },
+        "acknowledged_by": {
+            "S": "operator@example.test"
+        },
+        "alert_id": {
+            "S": "a-5d21e9ab34cd56ef7890ab12cd34ef56"
+        },
+        "created_at": {
+            "S": "2026-11-17T14:22:10Z"
+        },
+        "patient_id": {
+            "S": "P002"
+        },
+        "patient_rule": {
+            "S": "P002#low_spo2"
+        },
+        "resolved_at": {
+            "S": "2026-12-02T00:27:28Z"
+        },
+        "rule": {
+            "S": "low_spo2"
+        },
+        "severity": {
+            "S": "critical"
+        },
+        "status": {
+            "S": "resolved"
+        }
+    }
+}
+

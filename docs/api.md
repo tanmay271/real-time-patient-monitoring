@@ -310,6 +310,8 @@ Malformed or missing SigV4 signing produces `401 UNAUTHENTICATED` using the stan
 
 **Request body:** Exactly `{ "action": "acknowledge" }` or `{ "action": "resolve" }`. There is no actor field; the actor is derived from the Cognito JWT on the server side.
 
+The server stores the JWT `email` claim as `acknowledged_by`, or the `sub` claim when no `email` claim is present. A request with neither claim gets `401 UNAUTHENTICATED`. Extra fields in the body, including an actor, are rejected with `400 INVALID_ACTION`.
+
 ```json
 { "action": "acknowledge" }
 ```

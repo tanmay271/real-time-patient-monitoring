@@ -11,10 +11,17 @@ from decimal import Decimal
 import boto3
 from boto3.dynamodb.conditions import Key
 
+from api.alert_actions import patch_alert
 from api.connection_state import derive_connection_state
 
 _dynamodb_resource = None
 _PATIENT_IDS = ("P001", "P002", "P003")
+_ROUTE_KEYS = (
+    "GET /patients",
+    "GET /patients/{patient_id}/readings",
+    "GET /alerts",
+    "PATCH /alerts/{alert_id}",
+)
 _TIMESTAMP_PATTERN = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", re.ASCII
 )
@@ -331,17 +338,10 @@ def _request_id(event, context):
 
 
 def lambda_handler(event, context):
-    """Handle the declared patient API routes."""
+    """Handle the declared API routes."""
     started = time.perf_counter()
     route_key = event.get("routeKey") if isinstance(event, dict) else None
-    if route_key == "GET /patients":
-        route = "GET /patients"
-    elif route_key == "GET /patients/{patient_id}/readings":
-        route = "GET /patients/{patient_id}/readings"
-    elif route_key == "GET /alerts":
-        route = "GET /alerts"
-    else:
-        route = "unknown"
+    route = route_key if route_key in _ROUTE_KEYS else "unknown"
     status_code = 500
     error_type = None
     try:
@@ -353,6 +353,9 @@ def lambda_handler(event, context):
         if route == "GET /alerts":
             response, status_code = _get_alerts(event)
             return response
+        if route == "PATCH /alerts/{alert_id}":
+            status_code, body = patch_alert(event, _alerts_table(), now)
+            return _response(status_code, body)
         if route != "GET /patients":
             raise RuntimeError("unknown route")
 
