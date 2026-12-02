@@ -94,12 +94,14 @@ def test_handler_exposes_lambda_entry_point(handler):
     assert callable(handler.lambda_handler)
 
 
-def test_handler_responds_with_json_envelope_when_a_table_variable_is_missing(
-    handler, table_env, monkeypatch
+def test_handler_responds_with_a_json_error_envelope_for_an_empty_event(
+    handler, table_env
 ):
-    # The placeholder 500 response was replaced by validation in ING-02.
-    monkeypatch.delenv("READINGS_TABLE")
+    # ING-02 replaced the placeholder 500 with validation, so an event carrying
+    # no body is now a 400 from validate_batch. The handler reads no table
+    # variable on this path; test_table_names_come_from_environment covers those.
     response = handler.lambda_handler({}, None)
+    assert response["statusCode"] == 400
     assert response["headers"]["Content-Type"] == "application/json"
     assert set(json.loads(response["body"])) == {"error"}
 
