@@ -94,28 +94,16 @@ def test_handler_exposes_lambda_entry_point(handler):
     assert callable(handler.lambda_handler)
 
 
-def _assert_not_implemented_response(response):
-    assert response["statusCode"] == 500
-    assert response["headers"]["Content-Type"] == "application/json"
-    assert json.loads(response["body"]) == {
-        "error": {
-            "code": "INTERNAL_ERROR",
-            "message": "ingestion is not implemented yet",
-        }
-    }
-
-
-def test_skeleton_returns_error_envelope(handler, table_env):
-    event = {"body": json.dumps({"readings": []})}
-    _assert_not_implemented_response(handler.lambda_handler(event, None))
-
-
-@pytest.mark.parametrize("missing", ["PATIENTS_TABLE", "READINGS_TABLE"])
-def test_skeleton_returns_error_envelope_when_a_table_variable_is_missing(
-    handler, table_env, monkeypatch, missing
+def test_handler_responds_with_a_json_error_envelope_for_an_empty_event(
+    handler, table_env
 ):
-    monkeypatch.delenv(missing)
-    _assert_not_implemented_response(handler.lambda_handler({}, None))
+    # ING-02 replaced the placeholder 500 with validation, so an event carrying
+    # no body is now a 400 from validate_batch. The handler reads no table
+    # variable on this path; test_table_names_come_from_environment covers those.
+    response = handler.lambda_handler({}, None)
+    assert response["statusCode"] == 400
+    assert response["headers"]["Content-Type"] == "application/json"
+    assert set(json.loads(response["body"])) == {"error"}
 
 
 def test_table_names_come_from_environment(handler, table_env, monkeypatch):

@@ -1,0 +1,77 @@
+ING-02 — Schema validation; 400 on malformed input; non-revealing errors
+Date: 2026-12-02. Region us-east-1. No AWS calls; no stack deployed.
+
+Validation runs entirely in the Lambda process, so this task is verified by
+local checks and the CI run on the pull request rather than by a scratch stack.
+Python 3.13.17.
+
+## Local checks
+
+pytest tests/unit                          -> 788 passed
+pytest tests/unit/test_ing02_validation.py
+       tests/unit/test_ing01_ingest_skeleton.py -> 175 passed
+sam validate --lint -t infra/template.yaml -> valid SAM Template
+
+The template is unchanged by this task; the lint run confirms the branch still
+validates. ING-02 touches src/ingest/validation.py, src/ingest/handler.py and
+the two test modules only.
+
+## Identifier scan
+
+The repository scan that CI runs as "Guard against committed identifiers",
+executed locally over the working tree with the same pattern and the same
+exclusions (.git, node_modules, *.lock, package-lock.json, CODEOWNERS):
+
+  pattern  \b[0-9]{12}\b|execute-api\.[a-z0-9-]+\.amazonaws\.com|us-east-1_[A-Za-z0-9]{9}
+  allowed  \{[a-z-]+\}\.execute-api   (brace placeholder documenting URL shape)
+
+  Result: No AWS identifiers found.
+
+No account ID, invoke URL, user pool ID, app client ID or access key appears in
+the diff. The account-id lookalike used by the error-leak tests is assembled at
+runtime from string fragments, so it is not a literal in any tracked file.
+
+## What the validation rejects
+
+Envelope (400 INVALID_BATCH, whole request):
+  empty or non-string body; body that is not valid JSON; base64 body that does
+  not decode as UTF-8; body that is not a JSON object; missing readings;
+  readings not an array; fewer than 1 or more than 50 items.
+
+Per reading (200 with rejected > 0, code INVALID_READING per item):
+  not an object; any of the nine fields missing; any tenth field present;
+  reading_id not r- plus 32 lowercase hex; patient_id not P001/P002/P003;
+  device_id not DEV-<patient_id>-NN or naming a different patient;
+  timestamp not YYYY-MM-DDTHH:MM:SSZ or not a real calendar instant;
+  timestamp more than 5 minutes ahead of now or more than 7 days behind it;
+  heart_rate, spo2, systolic_bp, diastolic_bp not integers or out of the
+  data-dictionary ranges; temperature_c not a finite one-decimal number or
+  outside 34.0-41.0; diastolic_bp not less than systolic_bp.
+
+Freshness window: MAX_FUTURE_SKEW is 5 minutes and MAX_AGE is 7 days. The past
+bound matches the readings retention window in docs/table-design.md, so a
+reading older than the window would be stored with expires_at already behind
+it. The future allowance absorbs ordinary clock drift between a simulator host
+and Lambda. A reading outside the window fails on its own and leaves the rest
+of the batch accepted.
+
+## Error messages
+
+Messages name the field and the rule and never the submitted value. Verified by
+test_errors_do_not_echo_values_or_internals, test_unknown_field_name_is_not_echoed
+and test_out_of_window_timestamp_is_not_echoed: a device_id carrying an ARN and
+an account-id lookalike, an unexpected field name, and an out-of-window
+timestamp all produce messages containing none of those strings, and no
+response body contains "Traceback", a table name or an ARN.
+
+## Not in this task
+
+Readings are validated and counted, not stored: `accepted` is the count that
+passed validation. Persistence is ING-03, duplicate suppression ING-04, and the
+single-line per-request log object ING-06. The handler prints only the
+exception type on an unexpected 500 so the failure is searchable in CloudWatch;
+that line is not the ING-06 log record.
+
+Ordering consequence worth stating: with API-02 merged, POST /readings is
+reachable and answers 200 with accepted counts over the public internet with no
+request signing. AUT-04 has to land before ING-03 starts writing.
