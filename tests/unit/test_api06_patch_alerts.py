@@ -288,10 +288,10 @@ def test_actor_is_email_claim(handler, table):
 
 def test_actor_falls_back_to_sub_claim(handler, table):
     table.put_item(Item=_alert())
-    event = _event(claims={"sub": "11111111-2222-3333-4444-555555555555"})
+    event = _event(claims={"sub": "sub-claim-example-value"})
     assert (
         _body(_invoke(handler, event))["acknowledged_by"]
-        == "11111111-2222-3333-4444-555555555555"
+        == "sub-claim-example-value"
     )
 
 
