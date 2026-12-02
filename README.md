@@ -101,6 +101,18 @@ preview, and hosting upload commands. Set the API base URL in
 sam delete --stack-name patient-monitoring-<yourname>
 ```
 
+## Seeding
+
+Seed the synthetic sample records into a personal or task-scoped stack only;
+do not use the long-lived or demo stack. A rerun never overwrites an existing
+item. The sample reading uses the patient's latest stored reading; if live
+ingestion has replaced it or it has expired, a rerun may add or skip a history
+row accordingly. The sample alert is a resolved lifecycle row.
+
+```bash
+python scripts/seed.py --stack-name patient-monitoring-<your-name>-<taskid>
+```
+
 ## Tests
 
 ```bash

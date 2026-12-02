@@ -1,0 +1,53 @@
+DAT-05 — Seed script; sample item written and retrieved per table — deploy evidence
+=====================================================================================
+
+Date: 2026-12-02
+Stack: patient-monitoring-tanmay-dat05 (Env=tanmay-dat05), scratch stack, deleted after capture
+Region: us-east-1
+Account identifiers, API URL, distribution domain and artifact bucket omitted.
+All items below are synthetic. Values are educational project data, not clinical guidance.
+This file is redacted text output; screenshots were not captured in this unattended run.
+
+## local checks
+
+- pytest tests/unit — 269 passed (full run before the live run: 267 + 2 edge-case tests)
+- sam validate --lint -t infra/template.yaml — valid SAM Template
+
+## deploy
+
+    sam deploy -t infra/template.yaml --stack-name patient-monitoring-tanmay-dat05
+      --region us-east-1 --resolve-s3 --capabilities CAPABILITY_IAM
+      --parameter-overrides Env=tanmay-dat05 --no-confirm-changeset
+    Successfully created/updated stack - patient-monitoring-tanmay-dat05 in us-east-1
+
+## seed run 1 (fresh stack): python scripts/seed.py --stack-name patient-monitoring-tanmay-dat05
+
+{"found": true, "key": {"patient_id": "P001"}, "table": "patients", "written": true}
+{"found": true, "key": {"patient_id": "P002"}, "table": "patients", "written": true}
+{"found": true, "key": {"patient_id": "P003"}, "table": "patients", "written": true}
+{"found": true, "key": {"patient_id": "P001", "reading_time": "2026-12-02T01:00:51Z"}, "table": "readings", "written": true}
+{"found": true, "key": {"alert_id": "a-d7c62e7b29be59e5a0c5df6fa5d27cf9"}, "table": "alerts", "written": true}
+exit code 0
+
+## seed run 2 (same stack): nothing overwritten, every item still found
+
+{"found": true, "key": {"patient_id": "P001"}, "table": "patients", "written": false}
+{"found": true, "key": {"patient_id": "P002"}, "table": "patients", "written": false}
+{"found": true, "key": {"patient_id": "P003"}, "table": "patients", "written": false}
+{"found": true, "key": {"patient_id": "P001", "reading_time": "2026-12-02T01:00:51Z"}, "table": "readings", "written": false}
+{"found": true, "key": {"alert_id": "a-d7c62e7b29be59e5a0c5df6fa5d27cf9"}, "table": "alerts", "written": false}
+exit code 0
+
+## independent read-back (separate script: GetItem with ConsistentRead, Query on patient_id, both GSIs, GET /patients)
+
+[patients GetItem P001..P003]
+{"consecutive_abnormal": "0", "consecutive_normal": "3", "device_id": "DEV-P001-01", "diastolic_bp": "76", "heart_rate": "72", "latest_reading_at": "2026-12-02T01:00:51Z", "latest_reading_id": "r-f56512ae5e5a42cab7fa8760881e2f4d", "patient_id": "P001", "spo2": "97", "status": "normal", "systolic_bp": "118", "temperature_c": "36.8"}
+{"consecutive_abnormal": "0", "consecutive_normal": "3", "device_id": "DEV-P002-01", "diastolic_bp": "80", "heart_rate": "78", "latest_reading_at": "2026-12-02T01:00:51Z", "latest_reading_id": "r-92d8ee5dcd154f619513286f7a2c6cf9", "patient_id": "P002", "spo2": "98", "status": "normal", "systolic_bp": "122", "temperature_c": "36.7"}
+{"consecutive_abnormal": "0", "consecutive_normal": "3", "device_id": "DEV-P003-01", "diastolic_bp": "74", "heart_rate": "74", "latest_reading_at": "2026-12-02T01:00:51Z", "latest_reading_id": "r-df116fa461254831bf47ed96b1a12dd8", "patient_id": "P003", "spo2": "97", "status": "normal", "systolic_bp": "116", "temperature_c": "36.9"}
+[readings GetItem P001 + Query on patient_id]
+{"device_id": "DEV-P001-01", "diastolic_bp": "76", "expires_at": "1796778051", "heart_rate": "72", "patient_id": "P001", "reading_id": "r-f56512ae5e5a42cab7fa8760881e2f4d", "reading_time": "2026-12-02T01:00:51Z", "spo2": "97", "systolic_bp": "118", "temperature_c": "36.8"}
+query count: 1
+[alerts GetItem by alert_id]
+{"acknowledged_at": "2026-12-02T00:58:51Z", "acknowledged_by": "operator@example.test", "alert_id": "a-d7c62e7b29be59e5a0c5df6fa5d27cf9", "created_at": "2026-12-02T00:57:51Z", "patient_id": "P001", "patient_rule": "P001#low_spo2", "resolved_at": "2026-12-02T00:59:51Z", "rule": "low_spo2", "severity": "critical", "status": "resolved"}
+GSI1 resolved: 1 GSI1 active: 0 GSI2 resolved: 1
+[GET /patients] status 200 patients ['P001', 'P002', 'P003'] connection_state ['connected', 'connected', 'connected']
