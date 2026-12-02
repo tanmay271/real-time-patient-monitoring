@@ -271,6 +271,20 @@ Resources:
         - ALLOW_USER_SRP_AUTH
         - ALLOW_USER_PASSWORD_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
+      CallbackURLs:
+        - !Sub "https://${FrontendDistribution.DomainName}/"
+        - http://localhost:5173/
+      LogoutURLs:
+        - !Sub "https://${FrontendDistribution.DomainName}/"
+        - http://localhost:5173/
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthScopes:
+        - openid
+        - email
+      SupportedIdentityProviders:
+        - COGNITO
 
 Outputs:
   ApiBaseUrl:
