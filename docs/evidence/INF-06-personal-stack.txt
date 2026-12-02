@@ -1,0 +1,100 @@
+INF-06 - Deploy and verify one personal stack end to end
+Date: 2026-11-30 (UTC). Account IDs, the API ID and URL, user pool and client
+IDs, distribution identifiers and ARNs are omitted. Synthetic data only;
+educational project, not a medical device.
+
+Stack: patient-monitoring-tanmay-inf06
+Region: us-east-1
+Commit: 6f35c48
+
+Short-lived per-task stack (Env=tanmay-inf06), deployed with the scoped
+developer user (IAM user tanmay) and deleted after verification. The template
+and src/ are those of the commit above.
+
+[commands]
+Run from the repository root, as documented in infra/README.md:
+sam build -t infra/template.yaml
+  -> Build Succeeded
+sam deploy -t .aws-sam/build/template.yaml --stack-name patient-monitoring-tanmay-inf06 --region us-east-1 --resolve-s3 --capabilities CAPABILITY_IAM --parameter-overrides Env=tanmay-inf06
+  -> Successfully created/updated stack
+     (started 2026-11-30T18:41:02Z, finished 2026-11-30T18:44:45Z)
+Stack status: CREATE_COMPLETE
+
+Resource rows: LogicalId | Type | CloudFormation status | service-side state,
+one per resource returned by ListStackResources (checked 2026-11-30T18:45:13Z).
+"no state field" means the resource was read successfully and the service
+reports no state for it.
+
+[resources]
+AlertsTable | AWS::DynamoDB::Table | CREATE_COMPLETE | ACTIVE
+ApiFunction | AWS::Lambda::Function | CREATE_COMPLETE | Active, last update Successful, python3.13
+ApiFunctionGetPatientsPermission | AWS::Lambda::Permission | CREATE_COMPLETE | present in the API function policy
+ApiRole | AWS::IAM::Role | CREATE_COMPLETE | readable (no state field)
+FrontendBucket | AWS::S3::Bucket | CREATE_COMPLETE | reachable (no state field)
+FrontendBucketPolicy | AWS::S3::BucketPolicy | CREATE_COMPLETE | readable (no state field)
+FrontendDistribution | AWS::CloudFront::Distribution | CREATE_COMPLETE | Deployed
+FrontendOriginAccessControl | AWS::CloudFront::OriginAccessControl | CREATE_COMPLETE | readable (no state field)
+HttpApi | AWS::ApiGatewayV2::Api | CREATE_COMPLETE | readable, HTTP protocol (no state field)
+HttpApiApiGatewayDefaultStage | AWS::ApiGatewayV2::Stage | CREATE_COMPLETE | readable, $default stage has a deployment (no state field)
+IngestFunction | AWS::Lambda::Function | CREATE_COMPLETE | Active, last update Successful, python3.13
+IngestRole | AWS::IAM::Role | CREATE_COMPLETE | readable (no state field)
+PatientsTable | AWS::DynamoDB::Table | CREATE_COMPLETE | ACTIVE
+ReadingsTable | AWS::DynamoDB::Table | CREATE_COMPLETE | ACTIVE
+UserPool | AWS::Cognito::UserPool | CREATE_COMPLETE | readable (no state field)
+UserPoolClient | AWS::Cognito::UserPoolClient | CREATE_COMPLETE | readable (no state field)
+
+[method]
+Table checks: PutItem with attribute_not_exists on the partition key, then
+GetItem with ConsistentRead=True by the full primary key; "match" means the
+returned item equals the written item. Numbers were written as Decimal and are
+shown below as strings.
+
+[table patients]
+table_status: ACTIVE
+put_item: ok
+get_item_by_key: match
+key: patient_id=P001
+item: {"patient_id": "P001", "device_id": "DEV-P001-01", "latest_reading_at": "2026-11-30T18:45:15Z", "latest_reading_id": "r-6cc256ec1a82475b88f3b61a0de95642", "heart_rate": "72", "spo2": "98", "temperature_c": "36.7", "systolic_bp": "118", "diastolic_bp": "76", "status": "normal", "consecutive_abnormal": "0", "consecutive_normal": "0"}
+
+[table readings]
+table_status: ACTIVE
+put_item: ok
+get_item_by_key: match
+key: patient_id=P001, reading_time=2026-11-30T18:45:15Z
+ttl expires_at: ENABLED
+item: {"patient_id": "P001", "device_id": "DEV-P001-01", "heart_rate": "72", "spo2": "98", "temperature_c": "36.7", "systolic_bp": "118", "diastolic_bp": "76", "reading_time": "2026-11-30T18:45:15Z", "reading_id": "r-6cc256ec1a82475b88f3b61a0de95642", "expires_at": "1796669115"}
+
+[table alerts]
+table_status: ACTIVE
+put_item: ok
+get_item_by_key: match
+key: alert_id=a-e33a70dac656463fbb69b17c3151cafa
+gsi GSI1: ACTIVE
+gsi GSI2: ACTIVE
+item: {"alert_id": "a-e33a70dac656463fbb69b17c3151cafa", "patient_id": "P002", "rule": "low_spo2", "severity": "critical", "status": "active", "patient_rule": "P002#low_spo2", "created_at": "2026-11-30T18:45:15Z", "acknowledged_by": null, "acknowledged_at": null, "resolved_at": null}
+
+[end to end: API]
+patients items for P002 and P003 were written the same way, then GET /patients
+was called over HTTPS (no authorizer exists before AUT-03).
+request time (UTC): 2026-11-30T18:45:15Z
+GET /patients -> 200
+[{"patient_id":"P001","device_id":"DEV-P001-01","latest_reading_at":"2026-11-30T18:45:15Z","heart_rate":72,"spo2":98,"temperature_c":36.7,"systolic_bp":118,"diastolic_bp":76,"status":"normal","connection_state":"connected"},{"patient_id":"P002","device_id":"DEV-P002-01","latest_reading_at":"2026-11-30T18:44:55Z","heart_rate":118,"spo2":92,"temperature_c":37.2,"systolic_bp":142,"diastolic_bp":91,"status":"warning","connection_state":"delayed"},{"patient_id":"P003","device_id":"DEV-P003-01","latest_reading_at":"2026-11-30T18:43:15Z","heart_rate":84,"spo2":97,"temperature_c":38.0,"systolic_bp":130,"diastolic_bp":82,"status":"critical","connection_state":"disconnected"}]
+Every response field matched the written items; connection_state matched the
+age of latest_reading_at at request time (0 s, 20 s, 120 s).
+
+[end to end: ingest function]
+Direct synchronous invoke with an empty event: invocation status 200, no
+function error, payload statusCode 500 with
+{"error": {"code": "INTERNAL_ERROR", "message": "ingestion is not implemented yet"}}
+This is the expected response of the current skeleton (ING-01).
+
+Not covered here: no frontend files were uploaded (WEB-09), no POST /readings
+route exists yet, and no cross-user access check was repeated (INF-03).
+
+[teardown]
+sam delete --stack-name patient-monitoring-tanmay-inf06
+  (confirmed at the prompts) -> Deleted successfully
+DescribeStacks afterwards: stack does not exist
+stack: deleted
+The two function log groups, which are outside the stack, were deleted by name.
+The shared SAM artifact bucket was kept.

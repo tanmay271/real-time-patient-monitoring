@@ -70,10 +70,8 @@ python simulator/simulator.py --scenario normal --iterations 2
 **Deploy your own stack:**
 
 ```bash
-cd infra
-sam deploy --stack-name patient-monitoring-<yourname> \
-           --parameter-overrides Env=<yourname> \
-           --capabilities CAPABILITY_IAM
+sam build -t infra/template.yaml
+sam deploy -t .aws-sam/build/template.yaml --stack-name patient-monitoring-<yourname> --region us-east-1 --resolve-s3 --capabilities CAPABILITY_IAM --parameter-overrides Env=<yourname>
 ```
 
 **Send readings to it:**

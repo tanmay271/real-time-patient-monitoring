@@ -67,10 +67,8 @@ Each contributor deploys their own copy of the whole system inside the shared
 account, so your testing cannot contaminate anyone else's:
 
 ```bash
-cd infra
-sam deploy --stack-name patient-monitoring-<yourname> \
-           --parameter-overrides Env=<yourname> \
-           --capabilities CAPABILITY_IAM
+sam build -t infra/template.yaml
+sam deploy -t .aws-sam/build/template.yaml --stack-name patient-monitoring-<yourname> --region us-east-1 --resolve-s3 --capabilities CAPABILITY_IAM --parameter-overrides Env=<yourname>
 ```
 
 Use the same `<yourname>` every time; it is your IAM username, which is what the
