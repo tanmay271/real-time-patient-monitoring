@@ -513,9 +513,13 @@ def test_http_api_is_named_from_env():
     assert "StageName" not in api["Properties"]
 
 
-def test_http_api_leaves_auth_and_cors_to_their_tasks():
+def test_http_api_leaves_cors_to_its_task():
+    # Narrowed by AUT-04: the API now carries an Auth block (the IAM authorizer
+    # switch for POST /readings), and AUT-03 adds the JWT authorizer to the same
+    # block, so this task's test no longer asserts the absence of Auth.
+    # AUT-04's own tests assert that nothing but the ingestion route is given
+    # AWS_IAM. CORS still belongs to API-07.
     properties = _resource("HttpApi")["Properties"]
-    assert "Auth" not in properties
     assert "CorsConfiguration" not in properties
 
 
