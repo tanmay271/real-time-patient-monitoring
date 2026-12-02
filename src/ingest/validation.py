@@ -2,7 +2,7 @@
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 
@@ -40,8 +40,26 @@ INTEGER_RANGES = {
 TEMPERATURE_MIN = Decimal("34.0")
 TEMPERATURE_MAX = Decimal("41.0")
 
+# Freshness window for a reading timestamp. The past bound matches the readings
+# retention window in docs/table-design.md, so a reading older than this would
+# be stored with expires_at already behind it. The future allowance covers
+# ordinary clock drift between a simulator host and Lambda; anything further
+# ahead is a wrong clock or a replayed batch, not a late arrival.
+MAX_FUTURE_SKEW = timedelta(minutes=5)
+MAX_AGE = timedelta(days=7)
+_FUTURE_REQUIREMENT = (
+    "must not be more than "
+    f"{int(MAX_FUTURE_SKEW.total_seconds() // 60)} minutes in the future"
+)
+_AGE_REQUIREMENT = f"must not be more than {MAX_AGE.days} days in the past"
 
-_OVERSIZED_INTEGER = object()  # marks an integer too long to be any valid field
+
+# Marks an integer literal too long to be any valid field. It never reaches
+# valid_readings: each of the nine fields is type-checked, so the sentinel fails
+# whichever field it was parsed into (the four integer fields require an int,
+# temperature_c a Decimal, the rest a str), and a tenth field is refused
+# outright. Every batch carrying one therefore yields an error, not a reading.
+_OVERSIZED_INTEGER = object()
 
 
 def _parse_int(text):
@@ -58,7 +76,7 @@ def _reading_error(index, field, requirement):
     return f"readings[{index}].{field} {requirement}"
 
 
-def _validate_reading(reading, index):
+def _validate_reading(reading, index, now):
     if not isinstance(reading, dict):
         return f"readings[{index}] must be an object"
 
@@ -89,9 +107,15 @@ def _validate_reading(reading, index):
     if not isinstance(timestamp, str) or not TIMESTAMP_PATTERN.fullmatch(timestamp):
         return _reading_error(index, "timestamp", "must be a valid YYYY-MM-DDTHH:MM:SSZ timestamp")
     try:
-        datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%SZ")
+        reading_time = datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        )
     except ValueError:
         return _reading_error(index, "timestamp", "must be a valid YYYY-MM-DDTHH:MM:SSZ timestamp")
+    if reading_time - now > MAX_FUTURE_SKEW:
+        return _reading_error(index, "timestamp", _FUTURE_REQUIREMENT)
+    if now - reading_time > MAX_AGE:
+        return _reading_error(index, "timestamp", _AGE_REQUIREMENT)
 
     for field, (minimum, maximum) in INTEGER_RANGES.items():
         value = reading[field]
@@ -116,8 +140,14 @@ def _validate_reading(reading, index):
     return None
 
 
-def validate_batch(body_text):
-    """Return valid reading dictionaries and per-reading validation errors."""
+def validate_batch(body_text, now=None):
+    """Return valid reading dictionaries and per-reading validation errors.
+
+    `now` is the timezone-aware UTC instant the freshness window is measured
+    against; it defaults to the current time and is injectable for tests.
+    """
+    if now is None:
+        now = datetime.now(timezone.utc)
     if not isinstance(body_text, str) or not body_text.strip():
         raise BatchError("request body must be a non-empty JSON object")
     try:
@@ -143,7 +173,7 @@ def validate_batch(body_text):
     valid_readings = []
     errors = []
     for index, reading in enumerate(readings):
-        message = _validate_reading(reading, index)
+        message = _validate_reading(reading, index, now)
         if message is None:
             valid_readings.append(reading)
         else:

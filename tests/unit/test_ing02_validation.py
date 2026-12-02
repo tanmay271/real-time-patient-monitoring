@@ -11,6 +11,7 @@ import copy
 import importlib
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -26,12 +27,22 @@ FIELDS = (
 )
 
 
+def iso_z(moment):
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# Fixture readings have to land inside validation's freshness window, so their
+# timestamps hang off the current UTC second rather than a fixed date, one
+# second apart per index so a 50-item batch stays distinct.
+_FIXTURE_NOW = datetime.now(timezone.utc).replace(microsecond=0)
+
+
 def make_reading(index=0, patient="P001", **overrides):
     reading = {
         "reading_id": "r-%032x" % (0xabc000 + index),
         "patient_id": patient,
         "device_id": f"DEV-{patient}-01",
-        "timestamp": "2026-11-17T14:%02d:%02dZ" % (index // 60 % 60, index % 60),
+        "timestamp": iso_z(_FIXTURE_NOW - timedelta(seconds=index)),
         "heart_rate": 72,
         "spo2": 98,
         "temperature_c": 36.7,
@@ -293,6 +304,88 @@ def test_device_number_is_any_two_digits(modules):
 def test_timestamp_must_be_utc_z(modules, value):
     error = rejected_one(modules, make_reading(timestamp=value))
     assert "timestamp" in error["message"]
+
+
+# --------------------------------------------- timestamp freshness window
+
+WINDOW_NOW = datetime(2026, 11, 17, 14, 0, 0, tzinfo=timezone.utc)
+
+
+def window_result(validation, *readings, now=WINDOW_NOW):
+    return validation.validate_batch(json.dumps(batch(*readings)), now=now)
+
+
+def test_freshness_window_matches_the_documented_retention_window(modules):
+    _, validation = modules
+    assert validation.MAX_FUTURE_SKEW == timedelta(minutes=5)
+    assert validation.MAX_AGE == timedelta(days=7)
+
+
+def test_timestamp_on_either_bound_is_accepted(modules):
+    _, validation = modules
+    for offset in (validation.MAX_FUTURE_SKEW, -validation.MAX_AGE, timedelta(0)):
+        reading = make_reading(timestamp=iso_z(WINDOW_NOW + offset))
+        valid, errors = window_result(validation, reading)
+        assert errors == [], (offset, errors)
+        assert len(valid) == 1
+
+
+def test_timestamp_past_the_future_bound_is_rejected(modules):
+    _, validation = modules
+    stamp = iso_z(WINDOW_NOW + validation.MAX_FUTURE_SKEW + timedelta(seconds=1))
+    valid, errors = window_result(validation, make_reading(timestamp=stamp))
+    assert valid == []
+    assert len(errors) == 1
+    assert errors[0]["index"] == 0
+    assert errors[0]["code"] == "INVALID_READING"
+    assert errors[0]["message"] == (
+        "readings[0].timestamp must not be more than 5 minutes in the future"
+    )
+
+
+def test_timestamp_past_the_age_bound_is_rejected(modules):
+    _, validation = modules
+    stamp = iso_z(WINDOW_NOW - validation.MAX_AGE - timedelta(seconds=1))
+    valid, errors = window_result(validation, make_reading(timestamp=stamp))
+    assert valid == []
+    assert len(errors) == 1
+    assert errors[0]["index"] == 0
+    assert errors[0]["code"] == "INVALID_READING"
+    assert errors[0]["message"] == (
+        "readings[0].timestamp must not be more than 7 days in the past"
+    )
+
+
+def test_out_of_window_timestamp_rejects_only_that_reading(modules):
+    _, validation = modules
+    fresh = make_reading(0, timestamp=iso_z(WINDOW_NOW))
+    stale = make_reading(
+        1, timestamp=iso_z(WINDOW_NOW - validation.MAX_AGE - timedelta(days=1))
+    )
+    valid, errors = window_result(validation, fresh, stale)
+    assert len(valid) == 1
+    assert [e["index"] for e in errors] == [1]
+
+
+def test_out_of_window_timestamp_is_not_echoed(modules):
+    _, validation = modules
+    stamp = iso_z(WINDOW_NOW + timedelta(days=400))
+    _, errors = window_result(validation, make_reading(timestamp=stamp))
+    assert stamp not in errors[0]["message"]
+
+
+def test_handler_applies_the_window_on_the_default_clock(modules):
+    now = datetime.now(timezone.utc)
+    ahead = rejected_one(
+        modules, make_reading(timestamp=iso_z(now + timedelta(hours=1)))
+    )
+    assert ahead["message"].startswith("readings[0].timestamp")
+    assert "future" in ahead["message"]
+    behind = rejected_one(
+        modules, make_reading(timestamp=iso_z(now - timedelta(days=8)))
+    )
+    assert behind["message"].startswith("readings[0].timestamp")
+    assert "past" in behind["message"]
 
 
 @pytest.mark.parametrize("field", FIELDS)
