@@ -250,6 +250,5 @@ def test_no_resources_belonging_to_other_tasks():
     for forbidden in (
         "AWS::Serverless::Api",
         "AWS::ApiGatewayV2::Api",
-        "AWS::Logs::LogGroup",
     ):
         assert forbidden not in types

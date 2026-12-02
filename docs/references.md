@@ -14,6 +14,7 @@ This file records external resources and AI tools used for the Real-Time Patient
 | Amazon S3 User Guide | Hosting the dashboard’s static frontend files | https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html |
 | Amazon CloudFront Developer Guide | Serving the frontend through a secure content-distribution layer | https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Introduction.html |
 | AWS IAM User Guide | Creating scoped access for project collaborators and deployed resources | https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction.html |
+| Amazon CloudWatch Logs User Guide | Configuring stack-managed Lambda log groups and seven-day retention | https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/WhatIsCloudWatchLogs.html |
 
 Accessed November 28, 2026.
 
