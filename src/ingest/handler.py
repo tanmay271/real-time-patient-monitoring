@@ -40,7 +40,11 @@ def lambda_handler(event, context):
     except validation.BatchError as exc:
         response = {"error": {"code": "INVALID_BATCH", "message": exc.message}}
         status_code = 400
-    except Exception:
+    except Exception as exc:
+        # ING-06 owns the per-request log line. This is only so an otherwise
+        # unexplained 500 leaves something to search for: the exception type
+        # alone, never its message, the body, a patient id or a vital sign.
+        print(json.dumps({"error_type": type(exc).__name__}, separators=(",", ":")))
         response = {"error": {"code": "INTERNAL_ERROR", "message": "unexpected failure"}}
         status_code = 500
 
