@@ -501,13 +501,13 @@ Format: `ID · title · depends on` followed by the definition of done.
 |---|---|---|
 | ING-01 | Handler skeleton, table env vars, execution role | INF-01, DAT-02, DAT-03 |
 | ING-02 | Schema validation; 400 on malformed input; non-revealing errors | ING-01, API-01, DAT-00 |
-| ING-03 | Decimal conversion; write to `readings`; update `patients` | ING-01, DAT-02, DAT-03 |
+| ING-03 | Decimal conversion; write to `readings`; update `patients` | ING-01, DAT-02, DAT-03, AUT-04 |
 | ING-04 | Idempotency: conditional write on `reading_id` | ING-03 |
 | ING-05 | Out-of-order guard: compare timestamp before updating current state | ING-03 |
 | ING-06 | Response counts (accepted/rejected/duplicate) + one structured log line | ING-02, ING-03, ING-04 |
 
 - **ING-02** — Validation is written against `DAT-00`, not against assumptions. Valid batches return 200; malformed types and out-of-range values return 400. Error bodies are useful without exposing internals.
-- **ING-03** — Floats converted via `Decimal`; a Lambda test produces the expected items in both tables.
+- **ING-03** — Floats converted via `Decimal`; a Lambda test produces the expected items in both tables. Waits on `AUT-04` because `POST /readings` has no request signing until then, and ING-03 is the task that turns that route into a write into the tables.
 - **ING-04 / ING-05** — Built into the write path here, **not deferred**. The original checklist placed these after the ingestion path was complete, which would require rewriting it. `TST-03` then proves behaviour rather than discovering it.
 - **ING-06** — Log line contains request ID, three counts and duration. No patient values in logs.
 
@@ -639,10 +639,10 @@ Dependencies produce the waves below. Everything inside a wave can proceed in pa
 `DAT-05` `ING-01` `API-03` `API-04` `API-05` `API-06` `API-07` `SIM-04` `AUT-06` `OPS-05` `INF-07` `INF-08`
 
 **Wave 4 — the paths light up**
-`API-02` `ING-02` `ING-03` `ALR-01` `WEB-02` `WEB-05` `WEB-06` `AUT-03` `TST-04` `TST-05` `SIM-05` `DOC-02`
+`API-02` `ING-02` `AUT-04` `ING-03` `ALR-01` `WEB-02` `WEB-05` `WEB-06` `AUT-03` `TST-04` `TST-05` `SIM-05` `DOC-02`
 
 **Wave 5 — correctness, dashboard body, hosting**
-`ING-04` `ING-05` `ALR-02` `WEB-03` `WEB-04` `WEB-07` `WEB-08` `WEB-09` `WEB-10` `AUT-04` `TST-02` `TST-06` `TST-07` `DOC-01`
+`ING-04` `ING-05` `ALR-02` `WEB-03` `WEB-04` `WEB-07` `WEB-08` `WEB-09` `WEB-10` `TST-02` `TST-06` `TST-07` `DOC-01`
 
 **Wave 6 — alert lifecycle and reliability proof**
 `ING-06` `ALR-03` `ALR-04` `TST-03` `TST-08`
@@ -686,11 +686,11 @@ graph LR
 ### Critical path
 
 ```
-DAT-00 → DAT-01 → DAT-02 → ING-01 → ING-03 → ALR-02
+DAT-00 → DAT-01 → DAT-02 → ING-01 → API-02 → AUT-04 → ING-03 → ALR-02
        → ALR-04 → ALR-05 → TST-11 → DOC-07 → DOC-08
 ```
 
-Eleven links. Slippage anywhere on this chain moves the demo date, and note where it starts: the field contract. A day lost on `DAT-00` is a day lost on the demo, which is the argument for writing it in the first sitting rather than treating it as documentation to tidy up later.
+Thirteen links. Slippage anywhere on this chain moves the demo date, and note where it starts: the field contract. A day lost on `DAT-00` is a day lost on the demo, which is the argument for writing it in the first sitting rather than treating it as documentation to tidy up later.
 
 The parallel chain that must not be allowed to become critical is:
 
