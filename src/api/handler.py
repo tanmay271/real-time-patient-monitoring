@@ -35,6 +35,17 @@ _RESPONSE_FIELDS = (
     "status",
 )
 _VALID_STATUSES = {"normal", "warning", "critical"}
+_ALERT_STATUSES = ("active", "acknowledged", "resolved")
+_ALERT_REQUIRED_FIELDS = (
+    "alert_id",
+    "patient_id",
+    "rule",
+    "severity",
+    "status",
+    "created_at",
+)
+_ALERT_NULLABLE_FIELDS = ("acknowledged_by", "acknowledged_at", "resolved_at")
+_ALERT_RESPONSE_FIELDS = _ALERT_REQUIRED_FIELDS + _ALERT_NULLABLE_FIELDS
 
 
 def _utc_now():
@@ -53,6 +64,14 @@ def _patients_table():
 def _readings_table():
     global _dynamodb_resource
     table_name = os.environ["READINGS_TABLE"]
+    if _dynamodb_resource is None:
+        _dynamodb_resource = boto3.resource("dynamodb")
+    return _dynamodb_resource.Table(table_name)
+
+
+def _alerts_table():
+    global _dynamodb_resource
+    table_name = os.environ["ALERTS_TABLE"]
     if _dynamodb_resource is None:
         _dynamodb_resource = boto3.resource("dynamodb")
     return _dynamodb_resource.Table(table_name)
@@ -213,6 +232,93 @@ def _response(status_code, body):
     }
 
 
+def _alert_query_parameters(event):
+    query = event.get("queryStringParameters") or {}
+    if not isinstance(query, dict):
+        raise ValueError("invalid query parameters")
+
+    status = query.get("status")
+    if "status" in query and status not in _ALERT_STATUSES:
+        return None, None, "status must be active, acknowledged, or resolved"
+
+    limit_text = query.get("limit")
+    limit = 100
+    if "limit" in query:
+        if not isinstance(limit_text, str) or not (
+            limit_text.isascii() and limit_text.isdigit()
+        ):
+            return None, None, "limit must be between 1 and 500"
+        normalized_limit = limit_text.lstrip("0") or "0"
+        if len(normalized_limit) > 3:
+            return None, None, "limit must be between 1 and 500"
+        limit = int(normalized_limit)
+        if not 1 <= limit <= 500:
+            return None, None, "limit must be between 1 and 500"
+    return status, limit, None
+
+
+def _alert_response_item(item, queried_status):
+    response_item = {}
+    for field in _ALERT_REQUIRED_FIELDS:
+        value = item[field]
+        if not isinstance(value, str):
+            raise ValueError(f"invalid {field} attribute")
+        response_item[field] = value
+
+    if response_item["status"] != queried_status:
+        raise ValueError("alert status does not match query")
+
+    for field in _ALERT_NULLABLE_FIELDS:
+        value = item.get(field)
+        if value is not None and not isinstance(value, str):
+            raise ValueError(f"invalid {field} attribute")
+        response_item[field] = value
+    return {field: response_item[field] for field in _ALERT_RESPONSE_FIELDS}
+
+
+def _get_alerts(event):
+    status, limit, error_message = _alert_query_parameters(event)
+    if error_message is not None:
+        return _response(
+            400,
+            {"error": {"code": "INVALID_QUERY_PARAM", "message": error_message}},
+        ), 400
+
+    table = _alerts_table()
+    statuses = (status,) if status is not None else _ALERT_STATUSES
+    collected_by_id = {}
+    status_order = {value: index for index, value in enumerate(_ALERT_STATUSES)}
+    for queried_status in statuses:
+        status_items = []
+        exclusive_start_key = None
+        while len(status_items) < limit:
+            kwargs = {
+                "IndexName": "GSI2",
+                "KeyConditionExpression": Key("status").eq(queried_status),
+                "ScanIndexForward": False,
+                "Limit": limit - len(status_items),
+            }
+            if exclusive_start_key is not None:
+                kwargs["ExclusiveStartKey"] = exclusive_start_key
+            page = table.query(**kwargs)
+            status_items.extend(page.get("Items", []))
+            exclusive_start_key = page.get("LastEvaluatedKey")
+            if not exclusive_start_key:
+                break
+        for item in status_items:
+            response_item = _alert_response_item(item, queried_status)
+            alert_id = response_item["alert_id"]
+            previous = collected_by_id.get(alert_id)
+            if previous is None or status_order[queried_status] > status_order[
+                previous["status"]
+            ]:
+                collected_by_id[alert_id] = response_item
+
+    collected = list(collected_by_id.values())
+    collected.sort(key=lambda item: item["created_at"], reverse=True)
+    return _response(200, collected[:limit]), 200
+
+
 def _request_id(event, context):
     if context is not None:
         request_id = getattr(context, "aws_request_id", None)
@@ -232,6 +338,8 @@ def lambda_handler(event, context):
         route = "GET /patients"
     elif route_key == "GET /patients/{patient_id}/readings":
         route = "GET /patients/{patient_id}/readings"
+    elif route_key == "GET /alerts":
+        route = "GET /alerts"
     else:
         route = "unknown"
     status_code = 500
@@ -242,6 +350,9 @@ def lambda_handler(event, context):
             return _response(status_code, body)
 
         now = _utc_now()
+        if route == "GET /alerts":
+            response, status_code = _get_alerts(event)
+            return response
         if route != "GET /patients":
             raise RuntimeError("unknown route")
 

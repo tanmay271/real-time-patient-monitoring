@@ -375,7 +375,7 @@ def test_missing_table_variable_is_a_server_error(handler, table, monkeypatch):
 @pytest.mark.parametrize(
     "event",
     [
-        {"routeKey": "GET /alerts"},
+        {"routeKey": "GET /readings"},
         {"routeKey": "POST /patients"},
         {},
     ],
