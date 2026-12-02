@@ -1,0 +1,50 @@
+ALR-01 - threshold and debounce configuration module
+Date: 2026-11-30. All settings are educational project settings, not clinical guidance.
+
+1. Checks (local)
+$ python -m pytest tests/unit -q -p no:cacheprovider
+328 passed, 1 warning
+$ sam validate --lint -t infra/template.yaml
+infra/template.yaml is a valid SAM Template
+Committed-identifier scan (CI pattern): no matches
+
+2. One-off comparison with docs/architecture.md section 2.4
+SPO2_WARNING_AT_OR_BELOW = 92                match
+SPO2_CRITICAL_AT_OR_BELOW = 89               match
+HEART_RATE_WARNING_AT_OR_ABOVE = 110         match
+HEART_RATE_CRITICAL_AT_OR_ABOVE = 130        match
+TEMPERATURE_C_WARNING_AT_OR_ABOVE = 38.0     match
+TEMPERATURE_C_CRITICAL_AT_OR_ABOVE = 39.0    match
+SYSTOLIC_BP_WARNING_AT_OR_ABOVE = 140        match
+SYSTOLIC_BP_CRITICAL_AT_OR_ABOVE = 160       match
+DIASTOLIC_BP_WARNING_AT_OR_ABOVE = 90        match
+DIASTOLIC_BP_CRITICAL_AT_OR_ABOVE = 100      match
+COMBINATION_MIN_WARNING_RULES = 2            match
+DEBOUNCE_ABNORMAL_READINGS = 2               match
+DEBOUNCE_NORMAL_READINGS = 3                 match
+13 of 13 settings match
+
+3. Changing one threshold edits one file (temporary copy, config.py only)
+SPO2_WARNING_AT_OR_BELOW changed 92 -> 93
+value read from the module: 93
+ALR-01 tests: 76 passed
+
+4. Scratch stack (us-east-1)
+Stack patient-monitoring-tanmay-alr01, Env=tanmay-alr01
+sam build: exit 0
+sam deploy: Successfully created/updated stack
+stack status: CREATE_COMPLETE
+patient-monitoring-tanmay-alr01-ingest: runtime python3.13, package has
+  ingest/config.py, identical to repository file: True
+patient-monitoring-tanmay-alr01-api: runtime python3.13, package has
+  ingest/config.py, identical to repository file: True
+ingest invoke function error: None
+ingest invoke response: 500 {"error": {"code": "INTERNAL_ERROR",
+  "message": "ingestion is not implemented yet"}}
+(The skeleton response is expected; nothing reads the settings until ALR-02.)
+
+5. Teardown
+sam delete: Deleted successfully
+stack no longer exists: True
+ingest log group: deleted, then ResourceNotFoundException on a repeat delete
+api log group: ResourceNotFoundException (function was not invoked)
