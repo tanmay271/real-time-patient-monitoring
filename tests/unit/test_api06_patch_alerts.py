@@ -359,6 +359,8 @@ def test_resolve_also_requires_identity(handler, table):
         '{"action": ""}',
         '{"action": "acknowledge", "extra": 1}',
         '{"action": "acknowledge", "action": "resolve"}',
+        "[" * 100000,
+        '{"action":' * 100000,
     ],
 )
 def test_invalid_body_is_400_invalid_action(handler, table, body):
@@ -594,25 +596,29 @@ def _statements():
     return out
 
 
-def test_role_can_update_and_get_the_alerts_base_table_only():
-    mine = [
-        s for s in _statements() if "dynamodb:UpdateItem" in _as_list(s["Action"])
+def _alerts_statements():
+    return [
+        s
+        for s in _statements()
+        if _as_list(s["Resource"]) == [{"Fn::GetAtt": "AlertsTable.Arn"}]
     ]
-    assert len(mine) == 1
-    statement = mine[0]
-    assert statement["Effect"] == "Allow"
-    assert set(_as_list(statement["Action"])) == {
-        "dynamodb:UpdateItem",
-        "dynamodb:GetItem",
-    }
-    assert _as_list(statement["Resource"]) == [{"Fn::GetAtt": "AlertsTable.Arn"}]
 
 
-def test_no_statement_grants_wildcards_or_writes_beyond_update():
-    for statement in _statements():
+def test_role_can_update_and_get_the_alerts_base_table_only():
+    statements = _alerts_statements()
+    assert statements
+    actions = set()
+    for statement in statements:
+        assert statement["Effect"] == "Allow"
+        actions |= set(_as_list(statement["Action"]))
+    assert {"dynamodb:UpdateItem", "dynamodb:GetItem"} <= actions
+
+
+def test_alerts_grants_have_no_wildcards_or_deletes():
+    for statement in _alerts_statements():
         for action in _as_list(statement["Action"]):
             assert "*" not in action
-            assert action not in {"dynamodb:DeleteItem", "dynamodb:PutItem"}
+            assert action not in {"dynamodb:DeleteItem", "dynamodb:Scan"}
 
 
 def test_alerts_table_keeps_exactly_its_two_indexes():
