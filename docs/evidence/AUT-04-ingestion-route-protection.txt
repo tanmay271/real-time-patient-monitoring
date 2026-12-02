@@ -1,0 +1,54 @@
+AUT-04 scratch stack verification (stack patient-monitoring-tanmay-aut04, Env=tanmay-aut04,
+us-east-1, deleted afterwards). Synthetic data only: one P001 reading with the nine
+data-dictionary fields. Account id, api id, invoke URL, pool and client ids, and all
+signed header values are redacted.
+
+1. DEPLOYED ROUTE AUTHORIZATION (apigatewayv2 GetRoutes on the stack's HTTP API)
+
+   GET  /patients                          AuthorizationType NONE
+   GET  /patients/{patient_id}/readings    AuthorizationType NONE
+   GET  /alerts                            AuthorizationType NONE
+   PATCH /alerts/{alert_id}                AuthorizationType NONE
+   POST /readings                          AuthorizationType AWS_IAM
+
+   Only the ingestion route is protected. The four dashboard routes are untouched and
+   still wait on AUT-03's JWT authorizer.
+
+2. UNSIGNED POST /readings, valid one-reading body
+   -> 403 {"message":"Forbidden"}
+
+3. SigV4-SIGNED POST /readings, same body
+   (signed with the deploying developer identity; Authorization and X-Amz-Date header
+   values redacted)
+   -> 403 {"message":"Forbidden"}
+
+   Expected on this account as it stands: that identity has no execute-api:Invoke
+   grant for the route, so it is authenticated but not authorized. Granting it is the
+   account owner's action and is raised as an open decision; infra/README.md documents
+   the exact per-identity method ARN. The authorized 200 path is therefore NOT
+   demonstrated end to end here.
+
+4. SIGNED POST /readings WITH A TAMPERED SIGNATURE, same body
+   -> 403 {"message":"Forbidden"}
+
+5. INTEGRATION WAS NEVER REACHED
+   Log group /aws/lambda/patient-monitoring-tanmay-aut04-ingest: 0 log streams after
+   the three POST attempts above -> the ingest function was never invoked; API Gateway
+   rejected every one of them at the authorizer.
+   Log group /aws/lambda/patient-monitoring-tanmay-aut04-api: 1 log stream, from the
+   unsigned GET below -> the dashboard routes are still open, as this task intends.
+
+6. UNSIGNED GET /patients (control, unchanged by this task)
+   -> 500 {"error":{"code":"INTERNAL_ERROR","message":"unexpected failure"}}
+   Reachable without credentials; the 500 is API-03's documented behaviour on a fresh
+   stack whose patients table has not been seeded, not an auth result.
+
+7. ERROR-BODY NOTE
+   The 403 bodies above are API Gateway's own, not the project error envelope. HTTP
+   APIs cannot customise gateway response bodies and no project code runs for a
+   rejected request. docs/api.md is not changed by this task; the wording is an open
+   question for the owner and also affects AUT-03.
+
+8. TEARDOWN
+   sam delete --stack-name patient-monitoring-tanmay-aut04 --region us-east-1
+   -> stack deleted; DescribeStacks then reports the stack does not exist.

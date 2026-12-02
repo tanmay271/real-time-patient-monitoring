@@ -46,10 +46,13 @@ The ingest function receives the table names through the `PATIENTS_TABLE` and
 the Lambda basic execution policy for logging, `dynamodb:PutItem` on the
 readings table, and `dynamodb:UpdateItem` on the patients table.
 
-`POST /readings` on the shared HTTP API now reaches the function (`API-02`); it
-still answers with `INTERNAL_ERROR` until ingestion is implemented; the route
-has no signing or authorizer until `AUT-04`, so a stack whose handler writes
-data must not be exposed before `AUT-04`. The stack must be named
+`POST /readings` on the shared HTTP API reaches the function (`API-02`), which
+validates the batch (`ING-02`). A valid batch returns `200` with `accepted` and
+`rejected` counts, `duplicate` set to `0`, and an `errors` list for rejected
+readings. An invalid batch body returns `400 INVALID_BATCH`. The function will
+start persisting readings in `ING-03`. The route requires SigV4 signing (see
+[Ingestion route protection](#ingestion-route-protection-aut-04)).
+The stack must be named
 `patient-monitoring-<Env>` so the generated role name remains inside the
 developer policy pattern.
 
@@ -83,6 +86,33 @@ seven-day retention period. Because the log groups are stack-managed resources,
 GSI2 is eventually consistent, so a poll right after a status change can briefly
 be stale. The route has no authorizer until `AUT-03`; browser access needs
 `API-07`.
+
+## Ingestion route protection (`AUT-04`)
+
+`POST /readings` is the only route with IAM (SigV4) authorization. API Gateway
+rejects unsigned or incorrectly signed requests before the ingest function runs.
+An API key with a usage plan requires a REST API, and this project uses an HTTP
+API. The simulator's `--api-url` AWS mode (`SIM-03`) will be the first caller
+required to sign requests with AWS credentials. The simulator commands documented
+in `SIM-05` must carry the same signing requirement. The Cognito JWT authorizer
+for the four browser dashboard routes belongs to `AUT-03`.
+
+Callers must sign requests with SigV4 using service `execute-api` and region
+`us-east-1`. The `execute-api:Invoke` grant belongs to the specific IAM user or
+role the simulator uses to sign requests. Keep this grant off the shared
+`patient-monitoring-developers` group. Use the exact method ARN
+`arn:aws:execute-api:us-east-1:<ACCOUNT_ID>:<API_ID>/$default/POST/readings`.
+A wildcard form such as `.../*/*/POST/readings` would also match that route in
+every other contributor's stack and in unrelated APIs in the account.
+`infra/iam-policy.json` currently has no `execute-api` statement. Whether the
+shared group policy should gain such a statement remains an open question for the
+account owner. Only the account owner should attach a grant to a live identity.
+
+API Gateway itself returns `403 {"message":"Forbidden"}` for an unsigned call
+and `401 {"message":"Unauthorized"}` in some malformed-credential cases. These
+responses fall outside the project error envelope. HTTP APIs lack support for
+customizing these gateway response bodies, and no project code runs for these
+requests.
 
 ## Teardown
 
