@@ -179,10 +179,6 @@ def test_function_environment_references_both_tables():
     }
 
 
-def test_function_has_no_event_sources():
-    assert "Events" not in _function_properties()
-
-
 # Execution role
 
 

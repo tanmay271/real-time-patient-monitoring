@@ -1,0 +1,49 @@
+API-02 - POST /readings route + ingest Lambda integration
+Date: 2026-12-01 (UTC). Region us-east-1. Account IDs, API ID and the CloudFront
+domain are redacted. Synthetic data only.
+
+## Local checks
+
+pytest tests/unit                          -> 257 passed
+sam validate --lint -t infra/template.yaml -> valid SAM Template
+
+## Build and deploy (scratch stack)
+
+sam build -t infra/template.yaml --build-dir <build-dir>
+sam deploy -t <build-dir>/template.yaml \
+  --stack-name patient-monitoring-tanmay-api02 --region us-east-1 \
+  --resolve-s3 --capabilities CAPABILITY_IAM \
+  --parameter-overrides Env=tanmay-api02
+
+Result: Successfully created/updated stack.
+
+## Routes and integrations (aws apigatewayv2)
+
+routes: ["GET /patients", "POST /readings"]
+integration 1: AWS_PROXY, payload format 2.0, target function patient-monitoring-tanmay-api02-api
+integration 2: AWS_PROXY, payload format 2.0, target function patient-monitoring-tanmay-api02-ingest
+(account ID redacted in the target ARNs: arn:aws:lambda:us-east-1:<ACCOUNT_ID>:function:...)
+
+## Requests (no credentials; no authorizer or signing exists before AUT-04/AUT-03)
+
+--- POST /readings  body {"readings":[]}
+HTTP 500 Content-Type: application/json
+{"error": {"code": "INTERNAL_ERROR", "message": "ingestion is not implemented yet"}}
+(the ingest handler skeleton's answer; it reached the function)
+--- GET /patients (empty patients table)
+HTTP 500 Content-Type: application/json
+{"error":{"code":"INTERNAL_ERROR","message":"unexpected failure"}}
+(the API function's answer; it is still routed to the API function)
+--- POST /nothing (undeclared route)
+HTTP 404 Content-Type: application/json
+{"message":"Not Found"}
+
+## Ingest function log (CloudWatch)
+
+One invocation: INIT_START, START, END, REPORT (2.26 ms duration, 256 MB).
+
+## Teardown
+
+sam delete --stack-name patient-monitoring-tanmay-api02 --region us-east-1 --no-prompts
+-> Deleted successfully. Both Lambda log groups were then deleted by name;
+describe-stacks reports the stack does not exist.

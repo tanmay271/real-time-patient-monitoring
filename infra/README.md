@@ -46,9 +46,12 @@ The ingest function receives the table names through the `PATIENTS_TABLE` and
 the Lambda basic execution policy for logging, `dynamodb:PutItem` on the
 readings table, and `dynamodb:UpdateItem` on the patients table.
 
-It currently answers every invocation with an `INTERNAL_ERROR`; no route
-reaches it yet. The stack must be named `patient-monitoring-<Env>` so the
-generated role name remains inside the developer policy pattern.
+`POST /readings` on the shared HTTP API now reaches the function (`API-02`); it
+still answers with `INTERNAL_ERROR` until ingestion is implemented; the route
+has no signing or authorizer until `AUT-04`, so a stack whose handler writes
+data must not be exposed before `AUT-04`. The stack must be named
+`patient-monitoring-<Env>` so the generated role name remains inside the
+developer policy pattern.
 
 ## API function (`API-03`)
 

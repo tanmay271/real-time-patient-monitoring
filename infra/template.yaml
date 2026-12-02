@@ -184,6 +184,13 @@ Resources:
         Variables:
           PATIENTS_TABLE: !Ref PatientsTable
           READINGS_TABLE: !Ref ReadingsTable
+      Events:
+        PostReadings:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /readings
 
   HttpApi:
     Type: AWS::Serverless::HttpApi
