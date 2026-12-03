@@ -29,6 +29,9 @@ EXPECTED_ORIGIN = {"Fn::Sub": "https://${FrontendDistribution.DomainName}"}
 # methods; POST /readings is SigV4-signed and never called from a browser.
 EXPECTED_METHODS = ["GET", "PATCH"]
 
+# The JWT the dashboard will send (AUT-06) and the PATCH body's content type.
+EXPECTED_HEADERS = ["authorization", "content-type"]
+
 # Routes that already exist on this API and must keep working.
 EXISTING_ROUTES = {
     ("POST", "/readings"),
@@ -141,11 +144,10 @@ def test_allowed_methods_exclude_the_ingest_method_and_any_wildcard():
     assert "*" not in methods
 
 
-def test_allowed_headers_cover_the_token_and_the_json_body():
+def test_allowed_headers_are_the_token_and_the_json_body_and_nothing_else():
     headers = _cors()["AllowHeaders"]
     assert [h.lower() for h in headers] == headers
-    assert "authorization" in headers
-    assert "content-type" in headers
+    assert headers == EXPECTED_HEADERS
     assert "*" not in headers
 
 

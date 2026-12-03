@@ -72,6 +72,26 @@ the route returns `500 INTERNAL_ERROR` with the safe message `unexpected
 failure`; it does not return a partial list. Neither route has an authorizer
 until `AUT-03` adds the Cognito JWT authorizer.
 
+## CORS (`API-07`)
+
+The shared HTTP API allows cross-origin browser access only from the HTTPS
+origin of `FrontendDistribution`. The template derives the origin from the
+distribution's domain so each stack allows its own dashboard origin. The
+origin has no trailing slash.
+
+The rule allows the dashboard's `GET` and `PATCH` methods and the
+`authorization` and `content-type` request headers. The simulator calls
+`POST /readings` directly as a machine-to-machine route, so the browser's
+CORS rule does not apply. Route protection is handled separately. `AUT-04`
+will require IAM request signing for ingestion, and `AUT-03` will add the
+Cognito JWT authorizer for the dashboard routes. Localhost is excluded
+because browser access is scoped to the hosted dashboard.
+
+API Gateway answers preflight `OPTIONS` requests without authentication. The
+API uses explicit routes, so there is no `$default` route to catch preflight.
+When `AUT-03` adds the JWT authorizer, keep `OPTIONS` and `$default` routes
+absent so API Gateway continues to handle preflight outside the authorizer.
+
 ## CloudWatch log retention (`OPS-02`)
 
 The stack explicitly manages each Lambda function's CloudWatch log group with a

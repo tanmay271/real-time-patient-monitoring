@@ -1,0 +1,141 @@
+API-07 deploy evidence (scratch stack patient-monitoring-tanmay-api07, us-east-1,
+Env=tanmay-api07; identifiers redacted: {api-id} = HTTP API id, <DIST> = CloudFront
+distribution subdomain, account id / user pool id / app client id not reproduced).
+All data below is synthetic (P001-P003). This stack was deleted after verification.
+
+Note on scope: at the time of this run no route carries an authorizer - the Cognito
+JWT authorizer is AUT-03 and ingest IAM signing is AUT-04, neither merged. The
+preflight-outside-the-authorizer check is therefore worth repeating once AUT-03 lands.
+
+
+1. Resolved CORS policy on the deployed API (apigatewayv2 GetApis)
+------------------------------------------------------------------
+{
+  "api_name": "patient-monitoring-tanmay-api07-http-api",
+  "protocol": "HTTP",
+  "cors": {
+    "AllowHeaders": ["authorization", "content-type"],
+    "AllowMethods": ["GET", "PATCH"],
+    "AllowOrigins": ["https://<DIST>.cloudfront.net"]
+  }
+}
+
+The template writes the origin as !Sub "https://${FrontendDistribution.DomainName}";
+the transform and CloudFormation resolved it to this stack's own distribution. No
+wildcard, no localhost, no credentials flag, no MaxAge, no exposed headers.
+
+
+2. Routes on the deployed API (apigatewayv2 GetRoutes)
+------------------------------------------------------
+GET /alerts                            AuthorizationType NONE
+GET /patients                          AuthorizationType NONE
+GET /patients/{patient_id}/readings    AuthorizationType NONE
+PATCH /alerts/{alert_id}               AuthorizationType NONE
+POST /readings                         AuthorizationType NONE
+
+Five explicit routes. No OPTIONS route and no $default route exist, so preflight is
+answered by the gateway's own CORS handler and there is nothing for a later
+authorizer to attach to.
+
+
+3. Seed (synthetic sample records, so GET /patients returns data rather than 500)
+---------------------------------------------------------------------------------
+python scripts/seed.py --stack-name patient-monitoring-tanmay-api07
+{"found": true, "key": {"patient_id": "P001"}, "table": "patients", "written": true}
+{"found": true, "key": {"patient_id": "P002"}, "table": "patients", "written": true}
+{"found": true, "key": {"patient_id": "P003"}, "table": "patients", "written": true}
+{"found": true, "key": {"patient_id": "P001", "reading_time": "<TIMESTAMP>"}, "table": "readings", "written": true}
+{"found": true, "key": {"alert_id": "<ALERT_ID>"}, "table": "alerts", "written": true}
+
+
+4. Preflight from the dashboard origin, with no credentials of any kind
+-----------------------------------------------------------------------
+curl -i -X OPTIONS https://{api-id}.execute-api.us-east-1.amazonaws.com/patients \
+  -H "Origin: https://<DIST>.cloudfront.net" \
+  -H "Access-Control-Request-Method: GET" \
+  -H "Access-Control-Request-Headers: authorization"
+
+HTTP/1.1 204 No Content
+access-control-allow-origin: https://<DIST>.cloudfront.net
+access-control-allow-methods: GET,PATCH
+access-control-allow-headers: authorization,content-type
+
+No Authorization header was sent, and the preflight was answered anyway.
+
+
+5. Preflight for the acknowledge/resolve route
+-----------------------------------------------
+curl -i -X OPTIONS https://{api-id}.execute-api.us-east-1.amazonaws.com/alerts/<ALERT_ID> \
+  -H "Origin: https://<DIST>.cloudfront.net" \
+  -H "Access-Control-Request-Method: PATCH" \
+  -H "Access-Control-Request-Headers: authorization, content-type"
+
+HTTP/1.1 204 No Content
+access-control-allow-origin: https://<DIST>.cloudfront.net
+access-control-allow-methods: GET,PATCH
+access-control-allow-headers: authorization,content-type
+
+
+6. Preflight from a foreign origin (the local dev server)
+----------------------------------------------------------
+curl -i -X OPTIONS https://{api-id}.execute-api.us-east-1.amazonaws.com/patients \
+  -H "Origin: http://localhost:5173" \
+  -H "Access-Control-Request-Method: GET" \
+  -H "Access-Control-Request-Headers: authorization"
+
+HTTP/1.1 204 No Content
+(no access-control-allow-origin header in the response)
+
+A browser on that page would block the call, which is why frontend/README.md still
+says a local page cannot read live values.
+
+
+7. The actual (non-preflight) call carries the header too
+----------------------------------------------------------
+curl -i https://{api-id}.execute-api.us-east-1.amazonaws.com/patients \
+  -H "Origin: https://<DIST>.cloudfront.net"
+
+HTTP/1.1 200 OK
+content-type: application/json
+access-control-allow-origin: https://<DIST>.cloudfront.net
+[{"patient_id":"P001","device_id":"DEV-P001-01","latest_reading_at":"<TIMESTAMP>", ...
+
+Same request with no Origin header: HTTP/1.1 200 OK, identical body, no
+access-control-* headers - the CLI and SigV4 simulator path is unchanged.
+
+
+8. From the deployed CloudFront origin, in a real browser
+----------------------------------------------------------
+A single throwaway index.html was uploaded to this scratch stack's own frontend
+bucket, served over the distribution, and loaded in headless Chromium. The page is a
+verification artifact only: it is not committed and it is not the dashboard (WEB-09).
+It was deleted before the stack was torn down.
+
+The page issued a cross-origin fetch of GET /patients with an Authorization header,
+so the browser had to run a real preflight first; the browser, not a command line,
+set the Origin. It then repeated the fetch with a header the rule does not allow, as
+a negative control.
+
+{
+  "page_origin": "https://<DIST>.cloudfront.net",
+  "allowed":    { "status": 200, "response_type": "cors",
+                  "patients": ["P001", "P002", "P003"], "ok": true },
+  "disallowed": { "ok": false, "error": "TypeError: Failed to fetch" },
+  "consoleErrors": [
+    "Access to fetch at 'https://{api-id}.execute-api.us-east-1.amazonaws.com/patients'
+     from origin 'https://<DIST>.cloudfront.net' has been blocked by CORS policy:
+     Response to preflight request doesn't pass access control check: No
+     'Access-Control-Allow-Origin' header is present on the requested resource.",
+    "Failed to load resource: net::ERR_FAILED"
+  ]
+}
+
+So the hosted origin can read the API's responses, and a request outside the allowed
+header set is stopped at the preflight.
+
+
+9. Teardown
+------------
+The uploaded index.html was removed, then:
+sam delete --stack-name patient-monitoring-tanmay-api07
+Stack and its resources deleted; nothing from this task remains deployed.
