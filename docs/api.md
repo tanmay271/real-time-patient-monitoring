@@ -16,6 +16,7 @@ This API uses only synthetic data. Patient IDs are invented and limited to `P001
 - Status codes used anywhere in this API: `400` invalid input, `401` missing or invalid credentials, `403` valid credentials with insufficient permission, `404` missing record, and `500` unexpected failure. No other status code is used.
 - Cognito JWT routes use `Authorization: Bearer <token>`.
 - `POST /readings` uses AWS SigV4 request signing (IAM), not a Cognito JWT. It does not accept a Cognito JWT because the simulator is not an interactive browser client. API keys are not used because this project uses an HTTP API and API keys require a REST API.
+- The CORS policy allows only pages at the CloudFront distribution origin to read cross-origin API responses. API Gateway itself answers preflight `OPTIONS` requests, which browsers send without credentials. Authentication is handled separately. The per-route `Auth` entries in this contract govern access, with enforcement assigned to the authorizers specified in [docs/architecture.md](architecture.md#aut--identity-and-authorisation).
 
 ## Error codes
 

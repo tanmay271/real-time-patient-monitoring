@@ -35,11 +35,10 @@ Cognito JWT for `GET /alerts`, and AUT-06 will add the token to browser requests
 Between those changes, requests will fail and the panel will stay in the waiting
 state on page load.
 
-Setting the invoke URL alone does not show live values on a local page. The
-deployed API has no CORS rule, and API-07 plans a rule for the CloudFront origin
-only, so API-07 will not enable localhost. A local page calling the deployed API
-shows the three cards with placeholders. Local viewing of values needs an HTTPS
-endpoint that allows the local origin, or intercepted responses.
+The API's CORS configuration allows only the CloudFront distribution origin.
+Because localhost is outside that rule, setting the invoke URL on a local page
+still leaves the three cards showing placeholders. Local viewing of values
+needs an HTTPS endpoint that allows the local origin, or intercepted responses.
 
 Build and preview the static frontend with:
 
@@ -56,5 +55,5 @@ aws s3 sync dist s3://patient-monitoring-<Env>-frontend
 ```
 
 Production deployment is owned by WEB-09. A local page calling the deployed API
-shows the three cards with placeholders; API-07's planned CloudFront-origin CORS
-rule does not enable localhost.
+still shows placeholders on all three cards because the API-07 CORS rule
+excludes localhost.
