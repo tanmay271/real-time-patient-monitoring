@@ -27,6 +27,7 @@ should be someone other than whoever wrote the file under test.
 | ID | Prerequisites | Command/Action | Expected | Actual | Date | Tester | Evidence link |
 |---|---|---|---|---|---|---|---|
 | UNIT-01 | `infra/template.yaml` exists on the branch. | `pytest tests/unit/test_infra_template.py` and, separately, `sam validate --lint --template infra/template.yaml` | All 11 pytest assertions pass; `sam validate --lint` exits 0. | `pytest`: 11 passed in 0.06s. `sam validate --lint`: "infra/template.yaml is a valid SAM Template". | 2026-11-24 | Tanmay | `docs/evidence/UNIT-01-infra-template-checks.txt` |
+| UNIT-02 | ING-02 merged (`src/ingest/handler.py`, `src/ingest/validation.py`); dev requirements installed. | `pytest tests/unit/test_tst02_ingestion_validation.py` | Every structurally valid batch returns 200 with `accepted`/`rejected`/`duplicate`/`errors` adding up to the batch size; every malformed batch returns 400 `INVALID_BATCH`; invalid readings are rejected per item without echoing values. | 89 passed. One contract discrepancy reported in the evidence file (undocumented timestamp freshness rule); not asserted. | 2026-12-03 | S-Muaz | `docs/evidence/TST-02-ingestion-validation.txt` |
 
 ## API
 
