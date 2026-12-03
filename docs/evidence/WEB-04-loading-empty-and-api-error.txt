@@ -7,6 +7,10 @@ empty response. After a populated response, a failed refresh kept the last
 successful data and displayed the failure. The next successful poll removed
 the failure message and displayed the new result.
 
+After the trend view merged, the browser fixture also confirmed distinct
+loading, first-error, and empty states for patient readings. The fixture used
+an isolated chart renderer to focus on the page's request and display states.
+
 Polling unit tests cover one error callback for a timeout, no callback on
 stop, and recovery after a rejected request. The existing patient sign-out
 flow still handles a 401 before rendering another poll result.

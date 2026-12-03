@@ -8,16 +8,23 @@ import { toTrendCharts } from "./detail.js";
 export default function PatientDetail({ apiBaseUrl }) {
   const [patientId, setPatientId] = useState(PATIENT_IDS[0]);
   const [response, setResponse] = useState(null);
+  const [failedPatientId, setFailedPatientId] = useState(null);
 
   useEffect(() => {
     setResponse(null);
+    setFailedPatientId(null);
     return startPolling({
       load: (signal) => fetchPatientReadings(apiBaseUrl, patientId, { signal }),
-      onData: (readings) => setResponse({ patientId, readings }),
+      onData: (readings) => {
+        setResponse({ patientId, readings });
+        setFailedPatientId(null);
+      },
+      onError: () => setFailedPatientId(patientId),
     });
   }, [apiBaseUrl, patientId]);
 
   const readings = response?.patientId === patientId ? response.readings : null;
+  const failed = failedPatientId === patientId;
 
   return (
     <section aria-label="Patient detail">
@@ -31,7 +38,16 @@ export default function PatientDetail({ apiBaseUrl }) {
           <option key={id} value={id}>{id}</option>
         ))}
       </select>
-      {toTrendCharts(readings, patientId).charts.map((chart) => (
+      {failed && (
+        <p role="status">
+          {readings === null
+            ? "Patient readings are unavailable. Retrying automatically."
+            : "Patient readings could not be refreshed. Showing the last available result."}
+        </p>
+      )}
+      {!failed && readings === null && <p role="status">Loading patient readings.</p>}
+      {!failed && readings?.length === 0 && <p role="status">No readings for this patient.</p>}
+      {readings?.length > 0 && toTrendCharts(readings, patientId).charts.map((chart) => (
         <TrendChart key={chart.key} chart={chart} />
       ))}
     </section>
