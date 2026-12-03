@@ -1,0 +1,41 @@
+TST-05 evidence: independent endpoint tests, all four dashboard routes
+Register row: UNIT-04 in tests/test-plan.md
+Captured: 2026-12-05 (UTC)
+Tester: S-Muaz (not an author of API-03, API-04, API-05 or API-06)
+Code under test: src/api/handler.py, src/api/alert_actions.py and
+src/api/connection_state.py at main 9850ccd
+Python 3.13.17, DynamoDB mocked with moto (tables and GSIs as in
+infra/template.yaml); no AWS calls, synthetic data only
+
+$ pytest tests/unit/test_tst05_endpoint_tests.py -q
+68 passed in 32.69s
+
+What the 68 cases cover, derived from docs/api.md and docs/table-design.md:
+- GET /patients: exactly three patients in P001-P003 order; field set equals
+  the contract; integers stay integers; bookkeeping attributes hidden;
+  connection_state derived at read time (connected / delayed / disconnected);
+  a missing patient gives 500 INTERNAL_ERROR "unexpected failure", never a
+  partial list.
+- GET /patients/{patient_id}/readings: newest first; only the nine wire
+  fields (timestamp, not reading_time; no expires_at); only that patient's
+  readings; empty list for none; limit default 100, limit 2 and 500 honoured;
+  start/end inclusive, together or alone; 400 INVALID_QUERY_PARAM for limit
+  0/-1/501/abc/1.5/empty and for non-UTC or date-only start/end; 404 NOT_FOUND
+  for an unknown patient.
+- GET /alerts: all statuses by default, created_at descending; each status
+  filter; contract field set with null lifecycle fields; patient_rule hidden;
+  limit; empty list; 400 INVALID_QUERY_PARAM for unknown status or bad limit.
+- PATCH /alerts/{alert_id}: acknowledge records the actor from the token and a
+  UTC time; visible on the next GET; resolve after acknowledge; full
+  lifecycle; every invalid transition is 400 INVALID_ALERT_TRANSITION and
+  leaves the alert unchanged; bad or missing action is 400 INVALID_ACTION;
+  unknown or malformed alert_id is 404 NOT_FOUND; no signed-in user is 401
+  UNAUTHENTICATED with no change; an actor in the body is never used.
+- Every route answers JSON with a contract status code.
+
+Findings: none. Every behaviour tested matches docs/api.md.
+
+Not covered here (needs a deployed stack, to be added as API-section rows):
+the same calls through the real HTTP API, and 401 from the JWT authorizer that
+AUT-03 put in front of these routes (tested by TST-06). These tests call the
+handler with the claims the authorizer would pass on.
