@@ -446,6 +446,11 @@ def test_an_unusable_duplicate_never_displaces_the_usable_reading():
         {"reading_id": None},
         {"device_id": ""},
         {"device_id": 7},
+        {"device_id": "DEV-P002-01"},
+        {"device_id": "DEV-P001-1"},
+        {"device_id": "DEV-P001-001"},
+        {"device_id": "dev-P001-01"},
+        {"device_id": "DEV-P001-01 "},
         {"patient_id": "P999"},
         {"timestamp": "2026-11-17T14:22:03"},
         {"timestamp": "2026-11-17 14:22:03Z"},
@@ -464,6 +469,9 @@ def test_an_unusable_duplicate_never_displaces_the_usable_reading():
         {"temperature_c": 33.9},
         {"temperature_c": 41.5},
         {"temperature_c": "36.7"},
+        {"temperature_c": 36.75},
+        {"temperature_c": 36.123},
+        {"temperature_c": 34.05},
         {"systolic_bp": 69},
         {"systolic_bp": 201},
         {"diastolic_bp": 39},
@@ -480,6 +488,59 @@ def test_readings_outside_the_data_dictionary_are_dropped_and_counted(overrides)
     assert result["point_count"] == 1
     assert result["unusable_count"] == 1
     assert unusable_count([bad, good]) == 1
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"device_id": "DEV-P001-07"},
+        {"device_id": "DEV-P001-99"},
+        {"heart_rate": 30},
+        {"heart_rate": 220},
+        {"spo2": 50},
+        {"spo2": 100},
+        {"temperature_c": 34.0},
+        {"temperature_c": 41.0},
+        {"temperature_c": 37},
+        {"systolic_bp": 200, "diastolic_bp": 120},
+        {"systolic_bp": 71, "diastolic_bp": 40},
+    ],
+)
+def test_readings_at_the_documented_edges_are_charted(overrides):
+    """Every value the data dictionary calls valid reaches the charts.
+
+    `temperature_c` is stored with exactly one decimal place, but a whole
+    number of degrees arrives over the wire as a plain JSON number, so 37 and
+    37.0 are the same value here and both are valid.
+    """
+    result = trend([reading(index=0, **overrides)])
+    assert result["point_count"] == 1
+    assert result["unusable_count"] == 0
+
+
+def test_an_unknown_extra_field_does_not_drop_a_reading():
+    """The nine documented fields are what a chart needs.
+
+    A response item that carries every documented field plus something else is
+    still a reading; rejecting it would break this view the moment another task
+    adds a field to the route's response.
+    """
+    result = trend([reading(index=0, note="added by a later task")])
+    assert result["point_count"] == 1
+    assert result["unusable_count"] == 0
+
+
+def test_a_duplicate_of_a_usable_reading_is_counted_as_dropped():
+    """Every item that never reaches a chart is counted, duplicates included."""
+    readings = [
+        reading(index=1, spo2=97),
+        reading(index=1, spo2=96),
+        reading(index=2, spo2=95, timestamp="2026-11-17T14:22:09Z"),
+    ]
+    result = trend(readings)
+    assert result["point_count"] == 2
+    assert result["unusable_count"] == 1
+    assert unusable_count(readings) == 1
 
 
 @pytest.mark.parametrize("item", [None, 7, "P001", [], {}, True])
@@ -583,9 +644,16 @@ def test_detail_page_lets_a_viewer_choose_one_of_the_three_patients():
     assert "<label" in text
 
 
-def test_detail_page_clears_the_charts_when_the_selection_changes():
+def test_detail_page_never_charts_the_previous_selections_response():
+    """A selection change must not chart rows held from the previous request.
+
+    The effect resets the held response, and what is charted is tied to the
+    patient that response was fetched for, so no render in between can show
+    another patient's row.
+    """
     text = read(DETAIL_JSX)
-    assert re.search(r"setReadings\(\s*null\s*\)", text)
+    assert re.search(r"useEffect\(\(\)\s*=>\s*\{\s*set\w+\(\s*null\s*\)", text)
+    assert re.search(r"patientId\s*===\s*patientId", text)
 
 
 def test_app_mounts_the_detail_view_beside_the_overview():
