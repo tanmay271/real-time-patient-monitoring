@@ -23,6 +23,18 @@ if one takes longer than 3 s, the next starts as soon as it settles. A request
 still pending after 10 s is abandoned. Failed polls leave the last displayed
 values in place.
 
+The Active alerts panel polls `GET /alerts?status=active` every 3 s using
+the same polling rules as the patient overview. It lists critical alerts first,
+then warnings, with the newest alerts first within each severity. Creation times
+that match the UTC wire format are shown as received with a trailing `Z`. The
+panel displays “Waiting for alert data.” until the first successful response and
+“No active alerts.” when a successful response contains no active records. If
+active records arrive and none has a usable ID, the panel displays “The panel
+could not display the active alert records it received.” AUT-03 will require a
+Cognito JWT for `GET /alerts`, and AUT-06 will add the token to browser requests.
+Between those changes, requests will fail and the panel will stay in the waiting
+state on page load.
+
 Setting the invoke URL alone does not show live values on a local page. The
 deployed API has no CORS rule, and API-07 plans a rule for the CloudFront origin
 only, so API-07 will not enable localhost. A local page calling the deployed API
