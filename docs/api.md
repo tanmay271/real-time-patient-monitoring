@@ -6,15 +6,16 @@ This API uses only synthetic data. Patient IDs are invented and limited to `P001
 
 - Base URL: `https://{api-id}.execute-api.us-east-1.amazonaws.com`
 - All timestamps use ISO-8601 UTC with a trailing `Z`, for example `2026-11-17T14:22:03Z`, as specified in `docs/data-dictionary.md`.
-- Every non-2xx response from every route uses exactly this envelope, with no extra fields:
+- Non-2xx responses produced by the application Lambdas use this exact envelope:
 
   ```json
   { "error": { "code": "INVALID_READING", "message": "spo2 must be between 50 and 100" } }
   ```
 
   `code` is stable SCREAMING_SNAKE. `message` is safe to display and never contains a stack trace, table name, ARN, or account ID.
-- Status codes used anywhere in this API: `400` invalid input, `401` missing or invalid credentials, `403` valid credentials with insufficient permission, `404` missing record, and `500` unexpected failure. No other status code is used.
-- Cognito JWT routes use `Authorization: Bearer <token>`.
+- Requests that API Gateway rejects before invoking a Lambda use the gateway's own response body. This includes authentication or authorization failures for IAM and JWT routes. Handle `401` and `403` by HTTP status even when there is no `error` object.
+- Application error status codes are `400` invalid input, `401` missing identity, `403` insufficient permission, `404` missing record, and `500` unexpected failure.
+- Dashboard routes use `Authorization: Bearer <token>` with the Cognito ID token from the configured app client.
 - `POST /readings` uses AWS SigV4 request signing (IAM), not a Cognito JWT. It does not accept a Cognito JWT because the simulator is not an interactive browser client. API keys are not used because this project uses an HTTP API and API keys require a REST API.
 - The CORS policy allows only pages at the CloudFront distribution origin to read cross-origin API responses. API Gateway itself answers preflight `OPTIONS` requests, which browsers send without credentials. Authentication is handled separately. The per-route `Auth` entries in this contract govern access, with enforcement assigned to the authorizers specified in [docs/architecture.md](architecture.md#aut--identity-and-authorisation).
 
@@ -27,8 +28,8 @@ This API uses only synthetic data. Patient IDs are invented and limited to `P001
 | `INVALID_QUERY_PARAM` | 400 envelope | `GET /patients/{patient_id}/readings`, `GET /alerts` | bad `limit`, bad `start`/`end`, or unrecognized `status` value |
 | `INVALID_ACTION` | 400 envelope | `PATCH /alerts/{alert_id}` | `action` is missing or is not `acknowledge`/`resolve` |
 | `INVALID_ALERT_TRANSITION` | 400 envelope | `PATCH /alerts/{alert_id}` | `acknowledge` is used on a non-`active` alert, or `resolve` is used on a non-`acknowledged` alert |
-| `UNAUTHENTICATED` | 401 envelope | all protected routes | missing or invalid credentials |
-| `FORBIDDEN` | 403 envelope | all protected routes | valid credentials, insufficient permission |
+| `UNAUTHENTICATED` | 401 envelope | `PATCH /alerts/{alert_id}` | verified claims lack a usable actor identifier |
+| `FORBIDDEN` | 403 envelope | protected route, if emitted by the application | valid credentials, insufficient permission |
 | `NOT_FOUND` | 404 envelope | `GET /patients/{patient_id}/readings`, `PATCH /alerts/{alert_id}` | unknown `patient_id` or `alert_id` |
 | `INTERNAL_ERROR` | 500 envelope | any route | unexpected failure |
 
@@ -124,7 +125,7 @@ All-new, all-valid example:
   { "error": { "code": "INVALID_BATCH", "message": "readings must contain between 1 and 50 items" } }
   ```
 
-Malformed or missing SigV4 signing produces `401 UNAUTHENTICATED` using the standard envelope, as for any other protected route. `403 FORBIDDEN` and `500 INTERNAL_ERROR` also use the standard envelope.
+Missing or invalid SigV4 signing, or insufficient IAM permission, produces a gateway rejection before ingestion runs. An unexpected failure in the ingestion Lambda returns `500 INTERNAL_ERROR` in the application envelope.
 
 ## `GET /patients`
 
@@ -183,11 +184,7 @@ Malformed or missing SigV4 signing produces `401 UNAUTHENTICATED` using the stan
 
 `status` values are `normal`, `warning`, and `critical`, set by `ALR-01`'s thresholds. `consecutive_abnormal`, `consecutive_normal`, and `latest_reading_id` are internal alert-debounce bookkeeping and are not part of this response.
 
-**Errors:** `401 UNAUTHENTICATED`, `403 FORBIDDEN`, and `500 INTERNAL_ERROR`, each using the standard envelope. For example:
-
-```json
-{ "error": { "code": "UNAUTHENTICATED", "message": "authentication is required" } }
-```
+**Errors:** API Gateway rejects unauthorized requests as described in the conventions. A failure in the Lambda returns `500 INTERNAL_ERROR` in the application envelope.
 
 ## `GET /patients/{patient_id}/readings`
 
@@ -241,8 +238,7 @@ Malformed or missing SigV4 signing produces `401 UNAUTHENTICATED` using the stan
 **Errors:**
 
 - `400 INVALID_QUERY_PARAM` for a bad `limit`, `limit` ≤ 0 or > 500, or an invalid `start`/`end` format. Example: `{ "error": { "code": "INVALID_QUERY_PARAM", "message": "limit must be between 1 and 500" } }`.
-- `401 UNAUTHENTICATED`: `{ "error": { "code": "UNAUTHENTICATED", "message": "authentication is required" } }`.
-- `403 FORBIDDEN`: `{ "error": { "code": "FORBIDDEN", "message": "permission denied" } }`.
+- Authentication and permission failures before Lambda invocation use the API Gateway response described in the conventions.
 - `404 NOT_FOUND` for an unknown `patient_id`: `{ "error": { "code": "NOT_FOUND", "message": "patient not found" } }`.
 - `500 INTERNAL_ERROR`: `{ "error": { "code": "INTERNAL_ERROR", "message": "unexpected failure" } }`.
 
@@ -295,8 +291,7 @@ Malformed or missing SigV4 signing produces `401 UNAUTHENTICATED` using the stan
 **Errors:**
 
 - `400 INVALID_QUERY_PARAM` for an unrecognized `status` or bad `limit`. Example: `{ "error": { "code": "INVALID_QUERY_PARAM", "message": "status must be active, acknowledged, or resolved" } }`.
-- `401 UNAUTHENTICATED`: `{ "error": { "code": "UNAUTHENTICATED", "message": "authentication is required" } }`.
-- `403 FORBIDDEN`: `{ "error": { "code": "FORBIDDEN", "message": "permission denied" } }`.
+- Authentication and permission failures before Lambda invocation use the API Gateway response described in the conventions.
 - `500 INTERNAL_ERROR`: `{ "error": { "code": "INTERNAL_ERROR", "message": "unexpected failure" } }`.
 
 ## `PATCH /alerts/{alert_id}`
@@ -359,7 +354,6 @@ The server stores the JWT `email` claim as `acknowledged_by`, or the `sub` claim
 
 - `400 INVALID_ACTION` for a missing or invalid action: `{ "error": { "code": "INVALID_ACTION", "message": "action must be acknowledge or resolve" } }`.
 - `400 INVALID_ALERT_TRANSITION` when `acknowledge` is used on an already-acknowledged or resolved alert, or `resolve` is used on an active alert: `{ "error": { "code": "INVALID_ALERT_TRANSITION", "message": "resolve requires an acknowledged alert" } }`.
-- `401 UNAUTHENTICATED`: `{ "error": { "code": "UNAUTHENTICATED", "message": "authentication is required" } }`.
-- `403 FORBIDDEN`: `{ "error": { "code": "FORBIDDEN", "message": "permission denied" } }`.
+- `401 UNAUTHENTICATED` in the application envelope when the Lambda receives no usable actor claim. Authentication and permission failures before invocation use the gateway response described in the conventions.
 - `404 NOT_FOUND` for an unknown `alert_id`: `{ "error": { "code": "NOT_FOUND", "message": "alert not found" } }`.
 - `500 INTERNAL_ERROR`: `{ "error": { "code": "INTERNAL_ERROR", "message": "unexpected failure" } }`.

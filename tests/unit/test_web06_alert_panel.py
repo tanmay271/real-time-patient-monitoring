@@ -485,7 +485,7 @@ def test_active_alerts_page_polls_with_the_shared_helper():
         assert name in text, name
     assert "../api/polling.js" in text
     assert "../api/alerts.js" in text
-    assert re.search(r"\[\s*apiBaseUrl\s*\]", text)
+    assert re.search(r"\[\s*apiBaseUrl\b[^\]]*\]", text)
     assert "return startPolling" in text or re.search(r"return\s*\(?\s*stop", text)
 
 

@@ -4,20 +4,20 @@ import { startPolling } from "../api/polling.js";
 import AlertPanel from "../components/AlertPanel.jsx";
 import { countUnusableActiveAlerts, toAlertRows } from "./alerts.js";
 
-export default function ActiveAlerts({ apiBaseUrl }) {
+export default function ActiveAlerts({ apiBaseUrl, getIdToken }) {
   const [alerts, setAlerts] = useState(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     return startPolling({
-      load: (signal) => fetchAlerts(apiBaseUrl, { signal }),
+      load: (signal) => fetchAlerts(apiBaseUrl, { signal, getIdToken }),
       onData: (result) => {
         setAlerts(result);
         setFailed(false);
       },
       onError: () => setFailed(true),
     });
-  }, [apiBaseUrl]);
+  }, [apiBaseUrl, getIdToken]);
 
   return (
     <AlertPanel

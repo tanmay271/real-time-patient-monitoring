@@ -247,7 +247,7 @@ The authoritative contract lives in `docs/api.md` and is produced by **API-01 be
 | GET | `/alerts` | Cognito JWT | Alerts filtered by `?status=active\|acknowledged\|resolved` |
 | PATCH | `/alerts/{alert_id}` | Cognito JWT | Acknowledge or resolve |
 
-Conventions: all timestamps are ISO-8601 UTC with a trailing `Z`. `limit` defaults to 100 and is capped at 500 so the dashboard cannot request unbounded history. Status codes: 400 invalid input, 401/403 auth failure, 404 missing record, 500 unexpected failure only.
+Conventions: all timestamps are ISO-8601 UTC with a trailing `Z`. `limit` defaults to 100 and is capped at 500 so the dashboard cannot request unbounded history. The error envelope applies to responses from the application Lambdas. API Gateway returns its own response for requests it rejects before invocation. See [the API conventions](api.md#conventions).
 
 ---
 
@@ -328,6 +328,10 @@ via Secure Remote Password (SRP). Amplify restores the browser session on reload
 and clears it on sign-out. Each dashboard request reads the current ID token and
 sends it in `Authorization: Bearer <token>`. The ID token supplies the `email`
 claim used by the alert acknowledgment API, with `sub` as its fallback.
+
+`AUT-03` attaches the JWT authorizer to the four dashboard routes. It uses
+the stack's Cognito issuer and app client audience. Browser preflight stays
+with API Gateway, and simulator ingestion uses its route-specific IAM authorizer.
 
 Set `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_USER_POOL_CLIENT_ID` from the
 stack outputs in the gitignored frontend `.env` before starting or building the

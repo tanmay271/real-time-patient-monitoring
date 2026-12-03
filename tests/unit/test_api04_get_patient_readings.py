@@ -535,7 +535,6 @@ def test_api_role_can_query_readings_and_nothing_wider():
         ]
 
 
-def test_readings_route_adds_no_authorizer_or_cors():
+def test_readings_route_does_not_override_api_cors():
     properties = _resource("ApiFunction")["Properties"]
     event = properties["Events"]["GetPatientReadings"]
-    assert "Auth" not in event["Properties"]

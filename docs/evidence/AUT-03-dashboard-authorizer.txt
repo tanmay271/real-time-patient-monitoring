@@ -1,0 +1,16 @@
+AUT-03 dashboard authorizer - local verification, 2026-12-03
+
+SAM lint passed. Offline SAM translation used placeholder packaged code URIs
+and produced DashboardJwt security on GET /patients, GET /patients/{patient_id}/readings,
+GET /alerts, and PATCH /alerts/{alert_id}. POST /readings kept AWS_IAM security.
+The API had no global security requirement or explicit OPTIONS operation. The
+JWT scheme used the template's Cognito issuer, app client audience, and
+Authorization header identity source.
+
+The dashboard browser fixture confirmed that the overview, readings, and alert
+list requests each carry the current ID token. Unit checks covered the JWT
+scheme, route attachments, and bearer requests. The API contract distinguishes
+Gateway rejections from Lambda error envelopes.
+
+The missing, invalid, and valid token cases on a deployed HTTP API remain to
+be exercised with the matching Cognito pool and a synthetic alert fixture.

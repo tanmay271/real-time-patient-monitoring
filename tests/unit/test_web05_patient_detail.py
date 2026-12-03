@@ -632,7 +632,7 @@ def test_detail_page_polls_the_selected_patient():
         assert name in text, name
     assert "<TrendChart" in text
     assert re.search(r"fetchPatientReadings\(\s*apiBaseUrl\s*,\s*patientId", text)
-    assert re.search(r"\[\s*apiBaseUrl\s*,\s*patientId\s*\]", text)
+    assert re.search(r"\[\s*apiBaseUrl\s*,\s*patientId\b[^\]]*\]", text)
 
 
 def test_detail_page_lets_a_viewer_choose_one_of_the_three_patients():

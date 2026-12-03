@@ -33,8 +33,8 @@ export default function App() {
                 getIdToken={getIdToken}
                 onUnauthorized={signOut}
               />
-              <PatientDetail apiBaseUrl={apiBaseUrl} />
-              <ActiveAlerts apiBaseUrl={apiBaseUrl} />
+              <PatientDetail apiBaseUrl={apiBaseUrl} getIdToken={getIdToken} />
+              <ActiveAlerts apiBaseUrl={apiBaseUrl} getIdToken={getIdToken} />
             </>
           ) : (
             <p>API base URL is not configured.</p>
