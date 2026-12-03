@@ -94,6 +94,7 @@ npm run dev
 See [`frontend/README.md`](frontend/README.md) for Node 20 setup, build,
 preview, and hosting upload commands. Set the API base URL in
 `frontend/.env` (copied from `.env.example`) before local development.
+Dashboard sign-in is required. Set `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_USER_POOL_CLIENT_ID` in `frontend/.env`.
 
 **Tear down:**
 

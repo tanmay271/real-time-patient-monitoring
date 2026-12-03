@@ -12,16 +12,33 @@ npm ci
 npm run dev
 ```
 
+## Sign in
+
+Set `VITE_COGNITO_USER_POOL_ID` from the `CognitoUserPoolId` stack output and
+`VITE_COGNITO_USER_POOL_CLIENT_ID` from `CognitoUserPoolClientId` in the gitignored
+`frontend/.env`. Set both before starting Vite or building the dashboard. The app
+reports that sign-in is unconfigured if either value is missing or malformed.
+
+Sign in with the email address and permanent password of your project Cognito
+account. The dashboard restores your session after a page reload. **Sign out**
+clears the session and stops dashboard polling.
+
+Once the Cognito variables are set, dashboard requests carry a bearer ID token.
+Point `VITE_API_BASE_URL` only at this project's API. Use intercepted responses
+for local mock data so the token stays out of requests to third-party hosts.
+
+## API setup
+
 Once the API is part of the template, get your stack's API invoke URL from its
 CloudFormation outputs and set `VITE_API_BASE_URL` to that value in `.env`
 only. Never put the URL in a committed file. The value is read at build time and
 is public in the browser bundle, so it must not contain secrets. With no valid
-value, the page reports that the API base URL is not configured. When configured,
-the overview shows cards for all three synthetic patients and polls `GET /patients`
+value, the signed-in page reports that the API base URL is not configured. When
+configured, the overview shows cards for all three synthetic patients and polls `GET /patients`
 every 3 s, updating the values without reloading the page. Polls never overlap:
 if one takes longer than 3 s, the next starts as soon as it settles. A request
-still pending after 10 s is abandoned. Failed polls leave the last displayed
-values in place.
+still pending after 10 s is abandoned. A `401` response signs you out. Other poll
+failures leave the last displayed values in place.
 
 The Active alerts panel polls `GET /alerts?status=active` every 3 s using
 the same polling rules as the patient overview. It lists critical alerts first,
