@@ -49,7 +49,17 @@ function isIntegerInRange(value, min, max) {
   return Number.isInteger(value) && value >= min && value <= max;
 }
 
-function isUsableReading(reading, patientId) {
+function isValidTemperature(value) {
+  if (!Number.isFinite(value) || value < 34 || value > 41) {
+    return false;
+  }
+
+  // JSON parses whole-degree values like 37.0 as 37. Allow for rounding when scaling.
+  const tenths = value * 10;
+  return Math.abs(tenths - Math.round(tenths)) <= Number.EPSILON * tenths;
+}
+
+function isUsableReading(reading, patientId, deviceIdPattern) {
   if (reading === null || typeof reading !== "object" || Array.isArray(reading)) {
     return false;
   }
@@ -69,32 +79,27 @@ function isUsableReading(reading, patientId) {
   return (
     patient_id === patientId &&
     typeof reading_id === "string" && READING_ID_PATTERN.test(reading_id) &&
-    typeof device_id === "string" && device_id.length > 0 &&
+    typeof device_id === "string" && deviceIdPattern.test(device_id) &&
     isUtcTimestamp(timestamp) &&
     isIntegerInRange(heart_rate, 30, 220) &&
     isIntegerInRange(spo2, 50, 100) &&
-    Number.isFinite(temperature_c) && temperature_c >= 34 && temperature_c <= 41 &&
+    isValidTemperature(temperature_c) &&
     isIntegerInRange(systolic_bp, 70, 200) &&
     isIntegerInRange(diastolic_bp, 40, 120) &&
     diastolic_bp < systolic_bp
   );
 }
 
-function filterReadings(readings, patientId) {
+function selectChartReadings(readings, patientId) {
   const items = Array.isArray(readings) ? readings : [];
-  const usable = PATIENT_IDS.includes(patientId)
-    ? items.filter((reading) => isUsableReading(reading, patientId))
-    : [];
+  if (!PATIENT_IDS.includes(patientId)) {
+    return { uniqueReadings: [], unusableCount: items.length };
+  }
 
-  return { usable, unusableCount: items.length - usable.length };
-}
-
-export function countUnusableReadings(readings, patientId) {
-  return filterReadings(readings, patientId).unusableCount;
-}
-
-export function toTrendCharts(readings, patientId) {
-  const { usable, unusableCount } = filterReadings(readings, patientId);
+  const deviceIdPattern = new RegExp(`^DEV-${patientId}-[0-9]{2}$`);
+  const usable = items.filter((reading) =>
+    isUsableReading(reading, patientId, deviceIdPattern),
+  );
   const byReadingId = new Map();
   for (const reading of usable) {
     if (!byReadingId.has(reading.reading_id)) {
@@ -102,7 +107,19 @@ export function toTrendCharts(readings, patientId) {
     }
   }
 
-  const ordered = [...byReadingId.values()].sort(
+  return {
+    uniqueReadings: [...byReadingId.values()],
+    unusableCount: items.length - byReadingId.size,
+  };
+}
+
+export function countUnusableReadings(readings, patientId) {
+  return selectChartReadings(readings, patientId).unusableCount;
+}
+
+export function toTrendCharts(readings, patientId) {
+  const { uniqueReadings, unusableCount } = selectChartReadings(readings, patientId);
+  const ordered = uniqueReadings.sort(
     (left, right) =>
       left.timestamp.localeCompare(right.timestamp) ||
       left.reading_id.localeCompare(right.reading_id),

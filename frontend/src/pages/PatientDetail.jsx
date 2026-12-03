@@ -7,15 +7,17 @@ import { toTrendCharts } from "./detail.js";
 
 export default function PatientDetail({ apiBaseUrl }) {
   const [patientId, setPatientId] = useState(PATIENT_IDS[0]);
-  const [readings, setReadings] = useState(null);
+  const [response, setResponse] = useState(null);
 
   useEffect(() => {
-    setReadings(null);
+    setResponse(null);
     return startPolling({
       load: (signal) => fetchPatientReadings(apiBaseUrl, patientId, { signal }),
-      onData: setReadings,
+      onData: (readings) => setResponse({ patientId, readings }),
     });
   }, [apiBaseUrl, patientId]);
+
+  const readings = response?.patientId === patientId ? response.readings : null;
 
   return (
     <section aria-label="Patient detail">
