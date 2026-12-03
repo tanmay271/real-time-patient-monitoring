@@ -92,7 +92,8 @@ repository root, with the exact stack name you intend to publish to:
 
 The release command reads the API URL, Cognito pool, and app client from the
 selected stack, installs the locked dependencies, and builds the frontend.
-It uploads assets to that stack's private bucket before publishing `index.html`.
+It uses `aws s3 sync` to upload assets to that stack's private bucket before
+publishing `index.html`.
 Old assets remain available to browsers that still have an earlier page. The
 command invalidates `/` and `/index.html` and waits for CloudFront to finish.
 [CloudFront invalidation reference](https://docs.aws.amazon.com/cli/latest/reference/cloudfront/create-invalidation.html)
