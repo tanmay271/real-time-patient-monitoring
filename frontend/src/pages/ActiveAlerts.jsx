@@ -6,11 +6,16 @@ import { countUnusableActiveAlerts, toAlertRows } from "./alerts.js";
 
 export default function ActiveAlerts({ apiBaseUrl }) {
   const [alerts, setAlerts] = useState(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     return startPolling({
       load: (signal) => fetchAlerts(apiBaseUrl, { signal }),
-      onData: setAlerts,
+      onData: (result) => {
+        setAlerts(result);
+        setFailed(false);
+      },
+      onError: () => setFailed(true),
     });
   }, [apiBaseUrl]);
 
@@ -18,6 +23,7 @@ export default function ActiveAlerts({ apiBaseUrl }) {
     <AlertPanel
       rows={toAlertRows(alerts)}
       loaded={alerts !== null}
+      failed={failed}
       unusable={countUnusableActiveAlerts(alerts)}
     />
   );

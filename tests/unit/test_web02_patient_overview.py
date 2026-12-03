@@ -258,13 +258,31 @@ def test_a_failed_request_does_not_stop_polling():
             return n;
           },
           onData: (v) => seen.push(v),
+          onError: () => seen.push("failed"),
         });
         await advance(6000);
         stop();
         done(seen);
         """
     )
-    assert result == [1, 3]
+    assert result == [1, "failed", 3]
+
+
+def test_a_timed_out_poll_reports_one_error_and_stopping_reports_none():
+    result = run_polling(
+        """
+        const seen = [];
+        const stop = m.startPolling({
+          ...clock, load: pendingLoad, onData: (v) => seen.push(v),
+          onError: () => seen.push("failed"),
+        });
+        await advance(10000);
+        stop();
+        await advance(0);
+        done({ seen, calls: requests.length });
+        """
+    )
+    assert result == {"seen": ["failed"], "calls": 2}
 
 
 def test_a_throwing_consumer_does_not_stop_polling():

@@ -1,0 +1,12 @@
+WEB-04 dashboard poll states - local verification, 2026-12-03
+
+The production frontend built on Node 24. A headless Edge fixture rendered the
+patient overview and alert panel against intercepted synthetic responses. Both
+widgets distinguished initial loading from a first HTTP 503 and a successful
+empty response. After a populated response, a failed refresh kept the last
+successful data and displayed the failure. The next successful poll removed
+the failure message and displayed the new result.
+
+Polling unit tests cover one error callback for a timeout, no callback on
+stop, and recovery after a rejected request. The existing patient sign-out
+flow still handles a 401 before rendering another poll result.
