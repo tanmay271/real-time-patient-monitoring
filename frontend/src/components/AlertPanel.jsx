@@ -1,3 +1,13 @@
+function AlertSeverity({ severity }) {
+  if (severity === "critical") {
+    return <><span aria-hidden="true">◆</span> Critical</>;
+  }
+  if (severity === "warning") {
+    return <><span aria-hidden="true">▲</span> Warning</>;
+  }
+  return severity;
+}
+
 export default function AlertPanel({ rows, loaded, unusable = 0 }) {
   return (
     <section aria-label="Active alerts">
@@ -24,7 +34,7 @@ export default function AlertPanel({ rows, loaded, unusable = 0 }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.alert_id}>
-                <td>{row.severity}</td>
+                <td><AlertSeverity severity={row.severity} /></td>
                 <td>{row.patient_id}</td>
                 <td>{row.rule}</td>
                 <td>{row.created_at}</td>
