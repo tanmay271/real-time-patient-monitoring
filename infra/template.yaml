@@ -191,11 +191,15 @@ Resources:
             ApiId: !Ref HttpApi
             Method: POST
             Path: /readings
+            Auth:
+              Authorizer: AWS_IAM
 
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
       Name: !Sub patient-monitoring-${Env}-http-api
+      Auth:
+        EnableIamAuthorizer: true
 
   ApiRole:
     Type: AWS::IAM::Role
