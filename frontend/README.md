@@ -81,13 +81,24 @@ npm run build
 npm run preview
 ```
 
-To upload a production build, run the command from this directory, replacing
-`<Env>` with your stack's `Env` value:
+## Publish through CloudFront (`WEB-09`)
+
+Use Node 20 and the AWS CLI profile for the deployed stack. Run this from the
+repository root, with the exact stack name you intend to publish to:
 
 ```powershell
-aws s3 sync dist s3://patient-monitoring-<Env>-frontend
+.\scripts\deploy-frontend.ps1 -StackName 'patient-monitoring-<your-name>'
 ```
 
-Production deployment is owned by WEB-09. A local page calling the deployed API
-still shows placeholders on all three cards because the API-07 CORS rule
-excludes localhost.
+The release command reads the API URL, Cognito pool, and app client from the
+selected stack, installs the locked dependencies, and builds the frontend.
+It uploads assets to that stack's private bucket before publishing `index.html`.
+Old assets remain available to browsers that still have an earlier page. The
+command invalidates `/` and `/index.html` and waits for CloudFront to finish.
+[CloudFront invalidation reference](https://docs.aws.amazon.com/cli/latest/reference/cloudfront/create-invalidation.html)
+
+Open the returned CloudFront address and sign in with a demo user from the
+selected pool.
+Check that the overview and trends load, the browser sends bearer authentication
+to the dashboard API, and sign-out returns to the form. Use the CloudFront site
+for this check because the API's CORS configuration allows that origin.
