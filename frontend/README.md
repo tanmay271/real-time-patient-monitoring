@@ -53,6 +53,11 @@ could not display the active alert records it received.” The dashboard sends
 the signed-in user's ID token when it requests the overview, readings, or
 alerts from the API.
 
+Use **Acknowledge** in the Active list, then switch the alert list to
+**Acknowledged** to see alerts that can be resolved. Each action shows a
+confirmation or failure. The browser sends the signed-in user's ID token
+with each update request.
+
 The API's CORS configuration allows only the CloudFront distribution origin.
 Because localhost is outside that rule, setting the invoke URL on a local page
 still leaves the three cards showing placeholders. Local viewing of values

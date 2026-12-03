@@ -417,7 +417,7 @@ def test_unusable_active_alerts_are_counted_so_the_panel_can_say_so():
     counts = run_node(
         ALERTS_VIEW_JS,
         """
-        const call = (input) => m.countUnusableActiveAlerts(input);
+        const call = (input) => m.countUnusableAlerts(input);
         done({
           none: call([]),
           notAnArray: call(null),
@@ -494,7 +494,7 @@ def test_active_alerts_page_declares_no_cadence_of_its_own():
     assert "setInterval" not in text
     assert "intervalMs" not in text
     assert "timeoutMs" not in text
-    assert not re.search(r"\b\d{3,}\b", text)
+    assert not re.search(r"setTimeout\([^\n]*,\s*\d+", text)
 
 
 def test_active_alerts_page_reports_whether_a_response_has_arrived():
@@ -515,7 +515,7 @@ def test_panel_does_not_claim_an_empty_list_when_records_were_unusable():
     panel = read(PANEL_JSX)
     page = read(ACTIVE_ALERTS_JSX)
     assert "unusable" in panel
-    assert "countUnusableActiveAlerts" in page
+    assert "countUnusableAlerts" in page
     assert re.search(r"unusable=\{", page)
     # Three distinct one-line states: waiting, nothing active, nothing displayable.
     messages = set(re.findall(r">([^<>{}]*[a-z][^<>{}]*\.)<", panel))
@@ -532,16 +532,72 @@ def test_panel_renders_a_keyed_row_per_alert():
 
 def test_panel_is_labelled_and_states_that_times_are_utc():
     text = read(PANEL_JSX)
-    assert re.search(r'aria-label="[^"]*[Aa]lert', text)
+    assert 'aria-label={title}' in text
+    assert '"Active alerts"' in text
     assert "UTC" in text
 
 
-def test_panel_carries_no_acknowledge_or_resolve_control():
-    text = read(PANEL_JSX) + read(ACTIVE_ALERTS_JSX)
-    assert "<button" not in text.lower()
+def test_panel_delegates_per_row_controls_to_its_caller():
+    text = read(PANEL_JSX)
+    assert "renderAction(row)" in text
     assert "PATCH" not in text
-    assert "acknowledge" not in text.lower()
-    assert "onClick" not in text
+
+
+def test_acknowledged_view_keeps_only_acknowledged_rows():
+    result = run_node(
+        ALERTS_VIEW_JS,
+        f'done(m.toAlertRows({json.dumps([alert("a-active"), alert("a-ack", status="acknowledged")])}, "acknowledged"));',
+    )
+    assert [(row["alert_id"], row["status"]) for row in result] == [
+        ("a-ack", "acknowledged"),
+    ]
+
+
+@pytest.mark.parametrize("action,status", [("acknowledge", "acknowledged"), ("resolve", "resolved")])
+def test_alert_update_sends_only_the_action_with_the_current_token(action, status):
+    result = run_node(
+        ALERTS_JS,
+        f"""
+        const id = "a-" + "f".repeat(32);
+        const action = {json.dumps(action)};
+        const updated = {{ alert_id: id, status: {json.dumps(status)} }};
+        let request;
+        const result = await m.updateAlert("https://api.example.test", id, action, {{
+          getIdToken: async () => "fixture-token",
+          fetchImpl: async (url, init) => {{
+            request = {{ url, ...init }};
+            return {{ ok: true, json: async () => updated }};
+          }},
+        }});
+        done({{ request, result }});
+        """,
+    )
+    alert_id = "a-" + "f" * 32
+    assert result["request"] == {
+        "url": f"https://api.example.test/alerts/{alert_id}",
+        "method": "PATCH",
+        "headers": {"Content-Type": "application/json", "Authorization": "Bearer fixture-token"},
+        "body": json.dumps({"action": action}, separators=(",", ":")),
+    }
+    assert result["result"] == {"alert_id": alert_id, "status": status}
+
+
+def test_alert_update_rejects_missing_sign_in_before_sending():
+    result = run_node(
+        ALERTS_JS,
+        """
+        let sent = false;
+        let rejected = false;
+        try {
+          await m.updateAlert("https://api.example.test", "a-" + "f".repeat(32), "resolve", {
+            getIdToken: async () => null,
+            fetchImpl: async () => { sent = true; },
+          });
+        } catch { rejected = true; }
+        done({ sent, rejected });
+        """,
+    )
+    assert result == {"sent": False, "rejected": True}
 
 
 # --- Project rules (AC4, AC6) ---

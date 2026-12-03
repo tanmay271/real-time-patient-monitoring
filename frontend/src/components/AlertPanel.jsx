@@ -1,9 +1,10 @@
 import StatusLabel from "./StatusLabel.jsx";
 
-export default function AlertPanel({ rows, loaded, failed, unusable = 0 }) {
+export default function AlertPanel({ rows, loaded, failed = false, unusable = 0, acknowledged = false, renderAction }) {
+  const title = acknowledged ? "Acknowledged alerts" : "Active alerts";
   return (
-    <section aria-label="Active alerts">
-      <h2>Active alerts</h2>
+    <section aria-label={title}>
+      <h2>{title}</h2>
       {failed && (
         <p role="status">
           {loaded
@@ -15,7 +16,9 @@ export default function AlertPanel({ rows, loaded, failed, unusable = 0 }) {
         !failed && <p role="status">Waiting for alert data.</p>
       ) : rows.length === 0 ? (
         unusable > 0 ? (
-          <p>The panel could not display the active alert records it received.</p>
+          <p>The panel could not display the alert records it received.</p>
+        ) : acknowledged ? (
+          <p>No acknowledged alerts.</p>
         ) : (
           <p>No active alerts.</p>
         )
@@ -28,6 +31,7 @@ export default function AlertPanel({ rows, loaded, failed, unusable = 0 }) {
               <th scope="col">Patient</th>
               <th scope="col">Rule</th>
               <th scope="col">Raised at (UTC)</th>
+              {renderAction && <th scope="col">Action</th>}
             </tr>
           </thead>
           <tbody>
@@ -37,6 +41,7 @@ export default function AlertPanel({ rows, loaded, failed, unusable = 0 }) {
                 <td>{row.patient_id}</td>
                 <td>{row.rule}</td>
                 <td>{row.created_at}</td>
+                {renderAction && <td>{renderAction(row)}</td>}
               </tr>
             ))}
           </tbody>
