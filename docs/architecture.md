@@ -828,7 +828,6 @@ A contributor or coding session that needs one of these raises it rather than pi
 
 | Decision | Settled by |
 |---|---|
-| Chart library for trend views | `WEB-05` |
 | Final threshold values | `ALR-01` |
 
 ---

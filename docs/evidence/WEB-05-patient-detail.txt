@@ -1,0 +1,181 @@
+WEB-05 patient detail view with trend charts - verification (2026-12-03, Windows, local run)
+Synthetic data only. The API base URL is a made-up value under the reserved
+.test domain. No stack was deployed: this task changes the frontend only.
+These charts are an educational prototype, not medical guidance.
+
+=== Build (Node 24.13.0 locally; CI builds the same lockfile on Node 20)
+$ npm ci
+added 104 packages, and audited 105 packages -> found 0 vulnerabilities
+$ VITE_API_BASE_URL=https://fake-api.example.test vite build
+vite v6.4.6, 651 modules transformed, built in 1.89s
+dist/assets/index-*.js  592.50 kB (gzip 175.94 kB)
+The chart library is what takes the bundle past Vite's 500 kB warning; it is one
+static asset on CloudFront, and no code splitting is set up in this task.
+
+=== Unit tests, template validation, identifier scan
+Recorded separately per run; the counts for this branch are in the run log kept
+with the task briefs, not here.
+
+=== Changed-file identifier scan (the repository scan skips the lockfile)
+$ grep -nIE '[0-9]{12}|execute-api\.[a-z0-9-]+\.amazonaws\.com|us-east-1_[A-Za-z0-9]{9}|(AKIA|ASIA)[0-9A-Z]{16}|[0-9a-z]{26}' <the 10 files this branch changes>
+frontend/package-lock.json: 0 matches
+The only match in any changed file is the documented placeholder
+"https://{api-id}.execute-api.us-east-1.amazonaws.com" in an existing frontend
+test, which is the placeholder form the repository scan already allows. No
+account id, invoke URL, user pool id, app client id or access key is committed.
+
+=== Browser check
+The Vite dev server served the page to headless Edge, driven over the DevTools
+protocol. Every GET /patients/{patient_id}/readings was intercepted in the
+browser and answered with synthetic readings; the readings route answers newest
+first, and the harness reverses its generated run to match. P002 is served a
+falling-oxygen run (the scenario patient), the other patients a flat run. Each
+poll advances the window by one reading, so the chart has to update in place.
+
+Chart geometry is read back out of the page: each Recharts line is an SVG path,
+so the path's own point list is what the viewer sees. SVG y grows downward, so
+"value falling" below means the path descends on screen. Requests 1 and 2 are
+the development-mode double mount - the first poller is stopped, which cancels
+its request, and a second one starts.
+
+t=  0.7s navigate to http://127.0.0.1:5173/
+t=  0.9s request 1: GET /patients/P001/readings?limit=100 -> 200 (normal, 10 items)
+t=  0.9s request 2: GET /patients/P001/readings?limit=100 -> 200 (normal, 10 items)
+t=  0.9s (interception for request 2 was already cancelled by the page)
+t=  2.6s P001 first render
+      selected=P001  choices=P001,P002,P003  window marker=None
+      overview cards still rendered=3  disclaimer on page=True
+      SpO2 (%): 10 points, value flat, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:05 .. 14:22:50, ascending=True
+      Heart rate (bpm): 10 points, value flat, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:05 .. 14:22:50, ascending=True
+      Temperature (°C): 10 points, value flat, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:05 .. 14:22:50, ascending=True
+      Blood pressure (mmHg): 10 points, value rising, plotted left to right in time order=True
+      Blood pressure (mmHg): 10 points, value flat, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:05 .. 14:22:50, ascending=True
+t=  2.6s window marker set (it would be lost by a page reload)
+t=  2.6s select P002 (the falling-oxygen scenario patient)
+t=  2.6s request 3: GET /patients/P002/readings?limit=100 -> 200 (normal, 10 items)
+t=  4.1s P002 after switching
+      selected=P002  choices=P001,P002,P003  window marker=set-after-first-render
+      overview cards still rendered=3  disclaimer on page=True
+      SpO2 (%): 10 points, value falling, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:10 .. 14:22:55, ascending=True
+      Heart rate (bpm): 10 points, value rising, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:10 .. 14:22:55, ascending=True
+      Temperature (°C): 10 points, value flat, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:10 .. 14:22:55, ascending=True
+      Blood pressure (mmHg): 10 points, value rising, plotted left to right in time order=True
+      Blood pressure (mmHg): 10 points, value flat, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:10 .. 14:22:55, ascending=True
+t=  5.6s request 4: GET /patients/P002/readings?limit=100 -> 200 (normal, 10 items)
+t=  6.6s P002 after the next poll
+      selected=P002  choices=P001,P002,P003  window marker=set-after-first-render
+      overview cards still rendered=3  disclaimer on page=True
+      SpO2 (%): 10 points, value falling, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:15 .. 14:23:00, ascending=True
+      Heart rate (bpm): 10 points, value rising, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:15 .. 14:23:00, ascending=True
+      Temperature (°C): 10 points, value flat, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:15 .. 14:23:00, ascending=True
+      Blood pressure (mmHg): 10 points, value rising, plotted left to right in time order=True
+      Blood pressure (mmHg): 10 points, value flat, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:15 .. 14:23:00, ascending=True
+t=  8.7s request 5: GET /patients/P002/readings?limit=100 -> 500 (injected failure)
+t=  9.4s P002 right after the failed poll
+      selected=P002  choices=P001,P002,P003  window marker=set-after-first-render
+      overview cards still rendered=3  disclaimer on page=True
+      SpO2 (%): 10 points, value falling, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:15 .. 14:23:00, ascending=True
+      Heart rate (bpm): 10 points, value rising, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:15 .. 14:23:00, ascending=True
+      Temperature (°C): 10 points, value flat, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:15 .. 14:23:00, ascending=True
+      Blood pressure (mmHg): 10 points, value rising, plotted left to right in time order=True
+      Blood pressure (mmHg): 10 points, value flat, plotted left to right in time order=True
+          x axis: 10 UTC labels, 14:22:15 .. 14:23:00, ascending=True
+t= 11.7s request 6: GET /patients/P002/readings?limit=100 -> 200 (mixed, 9 items)
+t= 12.6s P002 after a response with 6 unusable items and 3 usable
+      selected=P002  choices=P001,P002,P003  window marker=set-after-first-render
+      overview cards still rendered=3  disclaimer on page=True
+      SpO2 (%): 3 points, value falling, plotted left to right in time order=True
+          x axis: 3 UTC labels, 14:22:00 .. 14:22:10, ascending=True
+      Heart rate (bpm): 3 points, value rising, plotted left to right in time order=True
+          x axis: 3 UTC labels, 14:22:00 .. 14:22:10, ascending=True
+      Temperature (°C): 3 points, value flat, plotted left to right in time order=True
+          x axis: 3 UTC labels, 14:22:00 .. 14:22:10, ascending=True
+      Blood pressure (mmHg): 3 points, value rising, plotted left to right in time order=True
+      Blood pressure (mmHg): 3 points, value flat, plotted left to right in time order=True
+          x axis: 3 UTC labels, 14:22:00 .. 14:22:10, ascending=True
+t= 14.7s request 7: GET /patients/P002/readings?limit=100 -> 200 (empty, 0 items)
+t= 15.6s P002 after a successful response with no readings
+      selected=P002  choices=P001,P002,P003  window marker=set-after-first-render
+      overview cards still rendered=3  disclaimer on page=True
+      SpO2 (%): "No readings to chart yet."
+      Heart rate (bpm): "No readings to chart yet."
+      Temperature (°C): "No readings to chart yet."
+      Blood pressure (mmHg): "No readings to chart yet."
+t= 15.6s summary: {
+  "requests": 7,
+  "patients_requested": [
+    "P001",
+    "P002"
+  ],
+  "limits_sent": [
+    "100"
+  ],
+  "top_level_navigations": 1,
+  "marker_survived": true,
+  "four_captions": [
+    "SpO2 (%)",
+    "Heart rate (bpm)",
+    "Temperature (°C)",
+    "Blood pressure (mmHg)"
+  ],
+  "spo2_direction_on_falling_run": "falling",
+  "spo2_x_left_to_right": true,
+  "spo2_x_labels_ascending": true,
+  "spo2_points": 10,
+  "chart_moved_between_polls": true,
+  "chart_kept_after_failure": true,
+  "points_after_mixed_response": [
+    3,
+    3,
+    3,
+    3
+  ],
+  "empty_state_after_empty_response": [
+    true,
+    true,
+    true,
+    true
+  ],
+  "blood_pressure_lines": 2,
+  "overview_cards_still_rendered": 3,
+  "disclaimer_present": true
+}
+
+=== Result
+The four charts are SpO2, heart rate, temperature and blood pressure, the last
+with two lines (systolic and diastolic). The selector offers exactly P001, P002
+and P003, and switching to P002 made the view request and chart P002.
+
+The falling-oxygen run renders as a descending line over 10 points, with the
+x axis labelled in ascending UTC HH:MM:SS and the points plotted left to right
+in time order, which is the chart the live demo depends on. Values moved between
+polls with the window variable intact and one top-level navigation (the initial
+load), so nothing reloads the page.
+
+A poll answered with 500 left the previous charts exactly as they were. A
+response carrying 6 items the data dictionary rules out (a duplicate reading_id,
+another patient's reading, spo2 150, a fractional heart rate, diastolic above
+systolic, and a null) alongside 3 usable readings charted 3 points. A successful
+response with no readings showed "No readings to chart yet." in all four charts.
+The patient overview and the app-wide disclaimer stayed on the page throughout.
+
+Not covered here: a live call from a browser to a deployed API, which needs a
+CORS rule for this origin; an authenticated call, which needs the dashboard's
+sign-in work; and how the charts look at presentation and projector resolution,
+which is a later layout task. The x axis spaces its labels evenly, so a gap in
+the readings occupies the same width as any other interval.

@@ -32,6 +32,7 @@ PACKAGE_JSON = FRONTEND / "package.json"
 LOCKFILE = FRONTEND / "package-lock.json"
 FRONTEND_README = FRONTEND / "README.md"
 DATA_DICTIONARY = REPO_ROOT / "docs" / "data-dictionary.md"
+ARCHITECTURE = REPO_ROOT / "docs" / "architecture.md"
 
 BASE_URL = "https://api.example.test"
 IDS = ["P001", "P002", "P003"]
@@ -690,6 +691,13 @@ def test_recharts_is_a_declared_dependency():
 
 def test_recharts_is_resolved_in_the_committed_lockfile():
     assert "node_modules/recharts" in read(LOCKFILE)
+
+
+def test_the_chart_library_is_no_longer_an_open_decision():
+    """This task is the one the architecture names as settling the chart library."""
+    text = read(ARCHITECTURE)
+    assert "Chart library for trend views" not in text
+    assert "Still undecided" in text
 
 
 def test_frontend_readme_documents_the_detail_view():
