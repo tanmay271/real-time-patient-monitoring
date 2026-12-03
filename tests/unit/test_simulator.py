@@ -41,6 +41,7 @@ ALLOWED_IMPORT_MODULES = {
     "time",
     "datetime",
     "sys",
+    "sender",
 }
 
 

@@ -1,1 +1,3 @@
-# Standard library only; no third-party dependencies.
+# Standard library only for the default stdout mode.
+# botocore is needed only for --api-url mode (SigV4 request signing).
+botocore>=1.34

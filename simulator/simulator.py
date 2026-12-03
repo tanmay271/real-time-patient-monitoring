@@ -82,10 +82,19 @@ def main(argv=None) -> None:
     parser.add_argument("--scenario", choices=["normal"], default="normal")
     parser.add_argument("--iterations", type=int, default=1)
     parser.add_argument("--interval", type=float, default=5.0)
+    parser.add_argument("--api-url")
+    parser.add_argument("--profile")
     args = parser.parse_args(argv)
 
     for iteration in range(args.iterations):
-        print(json.dumps(generate_batch()))
+        if args.api_url:
+            import sender
+
+            sender.send_batch(
+                args.api_url, generate_batch(), iteration + 1, profile=args.profile
+            )
+        else:
+            print(json.dumps(generate_batch()))
         if iteration < args.iterations - 1:
             time.sleep(args.interval)
 
