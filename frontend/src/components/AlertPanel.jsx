@@ -1,11 +1,15 @@
-export default function AlertPanel({ rows, loaded }) {
+export default function AlertPanel({ rows, loaded, unusable = 0 }) {
   return (
     <section aria-label="Active alerts">
       <h2>Active alerts</h2>
       {!loaded ? (
         <p>Waiting for alert data.</p>
       ) : rows.length === 0 ? (
-        <p>No active alerts.</p>
+        unusable > 0 ? (
+          <p>The panel could not display the active alert records it received.</p>
+        ) : (
+          <p>No active alerts.</p>
+        )
       ) : (
         <table>
           <caption>Alerts by severity and creation time</caption>

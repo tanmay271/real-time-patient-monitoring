@@ -2,12 +2,21 @@ import { ACTIVE_STATUS } from "../api/alerts.js";
 import { MISSING_VALUE } from "./overview.js";
 
 export const SEVERITY_ORDER = ["critical", "warning"];
-export const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+export const TIMESTAMP_PATTERN =
+  /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$/;
 
 function isPlainObject(value) {
   if (value === null || typeof value !== "object") return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
+}
+
+function isActiveAlert(alert) {
+  return isPlainObject(alert) && alert.status === ACTIVE_STATUS;
+}
+
+function hasUsableAlertId(alertId) {
+  return typeof alertId === "string" && alertId.trim() !== "";
 }
 
 function textOrPlaceholder(value) {
@@ -46,15 +55,23 @@ function compareRows(left, right) {
   );
 }
 
+export function countUnusableActiveAlerts(alerts) {
+  if (!Array.isArray(alerts)) return 0;
+
+  return alerts.filter(
+    (alert) => isActiveAlert(alert) && !hasUsableAlertId(alert.alert_id),
+  ).length;
+}
+
 export function toAlertRows(alerts) {
   if (!Array.isArray(alerts)) return [];
 
   const rows = [];
   for (const alert of alerts) {
-    if (!isPlainObject(alert) || alert.status !== ACTIVE_STATUS) continue;
+    if (!isActiveAlert(alert)) continue;
 
     const { alert_id, patient_id, rule, severity, created_at } = alert;
-    if (typeof alert_id !== "string" || !alert_id.trim()) continue;
+    if (!hasUsableAlertId(alert_id)) continue;
 
     rows.push({
       alert_id,

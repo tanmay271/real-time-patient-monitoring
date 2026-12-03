@@ -26,9 +26,11 @@ values in place.
 The Active alerts panel polls `GET /alerts?status=active` every 3 s using
 the same polling rules as the patient overview. It lists critical alerts first,
 then warnings, with the newest alerts first within each severity. Creation times
-are shown as received in ISO-8601 UTC with a trailing `Z`. The panel displays
-“Waiting for alert data.” until the first successful response and “No active
-alerts.” when a successful response yields no active rows. AUT-03 will require a
+that match the UTC wire format are shown as received with a trailing `Z`. The
+panel displays “Waiting for alert data.” until the first successful response and
+“No active alerts.” when a successful response contains no active records. If
+active records arrive and none has a usable ID, the panel displays “The panel
+could not display the active alert records it received.” AUT-03 will require a
 Cognito JWT for `GET /alerts`, and AUT-06 will add the token to browser requests.
 Between those changes, requests will fail and the panel will stay in the waiting
 state on page load.
