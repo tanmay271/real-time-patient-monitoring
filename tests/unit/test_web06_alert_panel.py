@@ -214,6 +214,17 @@ def test_severity_order_is_critical_then_warning():
         ("2026-11-17 14:22:10Z", False),
         ("2026-11-17T14:22:10", False),
         ("", False),
+        # Shaped like the wire format but not a real UTC instant.
+        ("2026-99-99T99:99:99Z", False),
+        ("2026-13-01T00:00:00Z", False),
+        ("2026-00-17T14:22:10Z", False),
+        ("2026-11-32T14:22:10Z", False),
+        ("2026-11-00T14:22:10Z", False),
+        ("2026-11-17T24:00:00Z", False),
+        ("2026-11-17T14:60:10Z", False),
+        ("2026-11-17T14:22:60Z", False),
+        ("2026-01-01T00:00:00Z", True),
+        ("2026-12-31T23:59:59Z", True),
     ],
 )
 def test_timestamp_pattern_accepts_only_the_wire_format(value, matches):
@@ -291,6 +302,26 @@ def test_rows_without_a_usable_creation_time_sort_after_the_rest():
     )
     assert ids(result)[:2] == ["a-new", "a-old"]
     assert set(ids(result)[2:]) == {"a-bad", "a-none"}
+
+
+def test_an_impossible_timestamp_never_outranks_a_real_one():
+    result = rows(
+        [
+            alert("a-impossible", created_at="2026-99-99T99:99:99Z"),
+            alert("a-real", created_at="2026-11-17T14:22:10Z"),
+        ]
+    )
+    assert ids(result) == ["a-real", "a-impossible"]
+    assert result[1]["created_at"] == MISSING
+
+
+def test_an_impossible_timestamp_never_wins_de_duplication():
+    good = alert("a-dup", created_at="2026-11-17T14:22:10Z")
+    impossible = alert("a-dup", created_at="2026-99-99T99:99:99Z")
+    for pair in ([good, impossible], [impossible, good]):
+        result = rows(pair)
+        assert ids(result) == ["a-dup"]
+        assert result[0]["created_at"] == "2026-11-17T14:22:10Z"
 
 
 def test_duplicate_alert_ids_collapse_to_the_better_formed_entry():
@@ -382,6 +413,47 @@ def test_a_later_response_drops_an_alert_that_has_gone():
     assert ids(second) == ["a-2"]
 
 
+def test_unusable_active_alerts_are_counted_so_the_panel_can_say_so():
+    counts = run_node(
+        ALERTS_VIEW_JS,
+        """
+        const call = (input) => m.countUnusableActiveAlerts(input);
+        done({
+          none: call([]),
+          notAnArray: call(null),
+          allGood: call([
+            { alert_id: "a-1", status: "active" },
+            { alert_id: "a-2", status: "active" },
+          ]),
+          blankId: call([{ alert_id: "   ", status: "active" }]),
+          missingId: call([{ status: "active" }]),
+          mistypedId: call([{ alert_id: 42, status: "active" }]),
+          otherStatuses: call([
+            { alert_id: "", status: "resolved" },
+            { alert_id: "", status: "acknowledged" },
+            null,
+            7,
+          ]),
+          mixed: call([
+            { alert_id: "a-1", status: "active" },
+            { alert_id: "", status: "active" },
+            { status: "active" },
+          ]),
+        });
+        """,
+    )
+    assert counts == {
+        "none": 0,
+        "notAnArray": 0,
+        "allGood": 0,
+        "blankId": 1,
+        "missingId": 1,
+        "mistypedId": 1,
+        "otherStatuses": 0,
+        "mixed": 2,
+    }
+
+
 def test_the_view_model_uses_the_shared_placeholder():
     text = read(ALERTS_VIEW_JS)
     assert "MISSING_VALUE" in text
@@ -434,6 +506,17 @@ def test_panel_separates_no_data_yet_from_no_active_alerts():
     assert "loaded" in text
     waiting = re.findall(r">([^<>{}]*[Ww]aiting[^<>{}]*)<", text)
     assert waiting, "the panel needs a distinct message for a first load that has not arrived"
+
+
+def test_panel_does_not_claim_an_empty_list_when_records_were_unusable():
+    panel = read(PANEL_JSX)
+    page = read(ACTIVE_ALERTS_JSX)
+    assert "unusable" in panel
+    assert "countUnusableActiveAlerts" in page
+    assert re.search(r"unusable=\{", page)
+    # Three distinct one-line states: waiting, nothing active, nothing displayable.
+    messages = set(re.findall(r">([^<>{}]*[a-z][^<>{}]*\.)<", panel))
+    assert len(messages) >= 3, messages
 
 
 def test_panel_renders_a_keyed_row_per_alert():
