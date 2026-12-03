@@ -38,7 +38,25 @@ $resources = Invoke-ReleaseAws @('cloudformation', 'list-stack-resources', '--st
   '--query', 'StackResourceSummaries', '--output', 'json') | ConvertFrom-Json
 $bucket = ($resources | Where-Object LogicalResourceId -eq 'FrontendBucket').PhysicalResourceId
 $distribution = ($resources | Where-Object LogicalResourceId -eq 'FrontendDistribution').PhysicalResourceId
-if (!$bucket -or !$distribution) { throw 'The stack has no frontend bucket or distribution.' }
+$api = ($resources | Where-Object LogicalResourceId -eq 'HttpApi').PhysicalResourceId
+if (!$bucket -or !$distribution -or !$api) { throw 'The stack is missing a dashboard resource.' }
+
+$routes = Invoke-ReleaseAws @('apigatewayv2', 'get-routes', '--api-id', $api,
+  '--query', 'Items', '--output', 'json') | ConvertFrom-Json
+$authorization = @{}
+foreach ($route in $routes) { $authorization[$route.RouteKey] = $route.AuthorizationType }
+foreach ($route in 'GET /patients', 'GET /patients/{patient_id}/readings', 'GET /alerts', 'PATCH /alerts/{alert_id}') {
+  if ($authorization[$route] -ne 'JWT') { throw "Deploy Cognito route protection for $route before publishing." }
+}
+if ($authorization['POST /readings'] -ne 'AWS_IAM') { throw 'Deploy IAM protection for ingestion before publishing.' }
+$cors = Invoke-ReleaseAws @('apigatewayv2', 'get-api', '--api-id', $api,
+  '--query', 'CorsConfiguration', '--output', 'json') | ConvertFrom-Json
+$siteUrl = "https://$($outputs['FrontendDistributionDomainName'])"
+if (@($cors.AllowOrigins).Count -ne 1 -or $cors.AllowOrigins[0] -ne $siteUrl -or
+    $cors.AllowMethods -notcontains 'GET' -or $cors.AllowMethods -notcontains 'PATCH' -or
+    $cors.AllowHeaders -notcontains 'authorization' -or $cors.AllowHeaders -notcontains 'content-type') {
+  throw 'Deploy the CloudFront-only dashboard CORS settings before publishing.'
+}
 
 $previous = @{}
 Push-Location $frontend
@@ -71,4 +89,4 @@ $invalidation = Invoke-ReleaseAws @('cloudfront', 'create-invalidation', '--dist
 if (!$invalidation -or $invalidation -eq 'None') { throw 'CloudFront did not return an invalidation ID.' }
 Invoke-ReleaseAws @('cloudfront', 'wait', 'invalidation-completed', '--distribution-id', $distribution,
   '--id', $invalidation)
-Write-Output "Dashboard available at https://$($outputs['FrontendDistributionDomainName'])/"
+Write-Output "Dashboard available at $siteUrl/"

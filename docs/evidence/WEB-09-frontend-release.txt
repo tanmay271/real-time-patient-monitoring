@@ -1,11 +1,13 @@
 WEB-09 frontend release - local verification, 2026-12-03
 
 A PowerShell fixture replaced the AWS and npm commands with local functions.
-It confirmed that build settings came from the selected stack outputs and
-that the script restored the caller's previous environment after the build.
+It confirmed that the route authorization and hosted CORS checks ran before
+the build, and that build settings came from the selected stack outputs. The
+script restored the caller's previous environment after the build.
 The test observed the asset upload before index.html, followed by the root
 and index invalidation and its waiter. A simulated asset upload failure
 stopped the release before publishing index.html or invalidating CloudFront.
+An unprotected route and a mismatched CORS origin both stopped publication.
 
 The stack deployment and sign-in check against its CloudFront address remain
 to be completed by the stack operator.
