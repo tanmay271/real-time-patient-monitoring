@@ -321,6 +321,18 @@ Two controls, both in `OPS`:
 
 Standing rule: no simulator is left running unattended. The cost risk in this architecture is not the services, it is a forgotten loop.
 
+### 4.7 Dashboard sign-in
+
+The dashboard uses the Amplify auth module with Cognito email and password sign-in
+via Secure Remote Password (SRP). Amplify restores the browser session on reload
+and clears it on sign-out. Each dashboard request reads the current ID token and
+sends it in `Authorization: Bearer <token>`. The ID token supplies the `email`
+claim used by the alert acknowledgment API, with `sub` as its fallback.
+
+Set `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_USER_POOL_CLIENT_ID` from the
+stack outputs in the gitignored frontend `.env` before starting or building the
+frontend.
+
 ---
 
 ## 5. Repository structure
@@ -817,7 +829,6 @@ A contributor or coding session that needs one of these raises it rather than pi
 | Decision | Settled by |
 |---|---|
 | Chart library for trend views | `WEB-05` |
-| Cognito React integration library | `AUT-06` |
 | Final threshold values | `ALR-01` |
 
 ---

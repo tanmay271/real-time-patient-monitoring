@@ -4,15 +4,22 @@ import { startPolling } from "../api/polling.js";
 import PatientCard from "../components/PatientCard.jsx";
 import { toOverviewCards } from "./overview.js";
 
-export default function PatientOverview({ apiBaseUrl }) {
+export default function PatientOverview({ apiBaseUrl, getIdToken, onUnauthorized }) {
   const [patients, setPatients] = useState(null);
 
   useEffect(() => {
     return startPolling({
-      load: (signal) => fetchPatients(apiBaseUrl, { signal }),
+      load: async (signal) => {
+        try {
+          return await fetchPatients(apiBaseUrl, { signal, getIdToken });
+        } catch (error) {
+          if (error?.status === 401 && !signal.aborted) onUnauthorized?.();
+          throw error;
+        }
+      },
       onData: setPatients,
     });
-  }, [apiBaseUrl]);
+  }, [apiBaseUrl, getIdToken, onUnauthorized]);
 
   return (
     <section aria-label="Patient overview" className="patient-overview">

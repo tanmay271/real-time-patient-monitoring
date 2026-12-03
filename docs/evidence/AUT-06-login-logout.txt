@@ -1,0 +1,96 @@
+AUT-06 — React login and logout flow — verification evidence
+
+All AWS account IDs, API invoke URLs, Cognito user pool IDs, app client IDs,
+token values and passwords are REDACTED. This project uses synthetic data only;
+the three patient IDs are invented and the dashboard is an educational
+prototype, not a medical device.
+
+
+1. Mechanical checks (local)
+----------------------------
+python -m pytest tests/unit -q      894 passed, 0 failed   (8m57s)
+sam validate --lint -t infra/template.yaml                 exit 0
+committed-identifier scan           no matches in 110 files scanned
+
+The Vite production build was exercised during the live run below. It ran on
+Node 24, which is what this machine has; CI pins Node 20 for `npm ci` and
+`npm run build`, and that combination is verified only by CI.
+
+
+2. Live run against a short-lived stack
+---------------------------------------
+Stack          patient-monitoring-tanmay-aut06   (Env=tanmay-aut06, us-east-1)
+Template       unchanged by this task — deployed only to obtain a real Cognito
+               user pool to sign in against
+Demo user      aut06-verify@example.test, created administratively, password
+               generated at run time, used once, never written to any file,
+               deleted with the stack
+Frontend       production build (`npm run build`) served from 127.0.0.1 with the
+               stack's own outputs in a gitignored frontend/.env, removed after
+Browser        headless Chromium
+
+What this run cannot prove, stated rather than implied: the deployed API cannot
+answer this page. API-07 (CORS) and AUT-03 (the JWT authorizer) are both
+unmerged, so there is no allowed origin and nothing yet validates the token.
+GET /patients was therefore intercepted in the browser — which is what makes
+the outgoing Authorization header observable — and answered locally with three
+synthetic patient records. A genuinely authorised 200 through the gateway
+belongs to TST-06 and WEB-09, once CORS and the authorizer exist.
+
+PASS  signed out shows the sign-in form
+PASS  signed out hides the patient overview  (no patient card rendered)
+PASS  signed out makes no GET /patients call  (0 requests)
+PASS  the not-a-medical-device disclaimer is shown on the sign-in page
+PASS  a wrong password is refused with a safe message
+PASS  a refused sign-in does not reveal the dashboard
+PASS  a correct password signs in against the real user pool
+PASS  the signed-in identity is displayed
+PASS  a sign-out control is present
+PASS  GET /patients carries an Authorization header  (Bearer <redacted>)
+PASS  the bearer token is a three-part JWT
+PASS  the token is an ID token, not an access token  (token_use=id)
+PASS  the token carries the email claim docs/api.md relies on
+PASS  the token audience is this app client  (value redacted)
+PASS  a reload keeps the session and the dashboard
+PASS  the reloaded page sends the token again  (1 further requests)
+PASS  sign-out returns the page to the sign-in form
+PASS  sign-out removes the dashboard
+PASS  sign-out removes the displayed identity
+PASS  polling stops after sign-out  (0 requests in 8 s, poll interval is 3 s)
+PASS  no Cognito token is left in browser storage  (localStorage and
+      sessionStorage hold no token keys)
+PASS  a reload after sign-out stays signed out
+
+22 checks passed, 0 failed
+
+The stack was deleted after the run. No built bundle, browser trace or .env file
+is committed; frontend/dist and frontend/.env are both gitignored.
+
+
+3. Criteria covered
+-------------------
+Login required to view the dashboard   checks 1-3 above, plus the signed-out and
+                                       signed-in branch tests in
+                                       tests/unit/test_aut06_login_flow.py
+Logout clears the session              checks 17-22 above
+No token or password in Git history    stated precisely, because the scans are
+                                       shape-based and not exhaustive: the
+                                       committed-identifier scan above covers
+                                       account IDs, invoke URLs and pool IDs; a
+                                       tracked-file scan adds app-client-ID and
+                                       JWT shapes across source, docs and this
+                                       evidence file; and every commit on this
+                                       branch was grepped with `git log -p` for
+                                       those shapes plus access-key prefixes and
+                                       password assignments. A credential that
+                                       matches none of those shapes would not be
+                                       caught by any of them. What is structural
+                                       rather than shape-based: no .env file and
+                                       no build output is tracked, and the only
+                                       password this task ever used was generated
+                                       at run time inside the verification run
+                                       and was never written to a file.
+Bearer JWT on dashboard requests       checks 10-14 above (docs/api.md line 17;
+                                       the email claim at docs/api.md line 313
+                                       is why the ID token is sent, not the
+                                       access token)

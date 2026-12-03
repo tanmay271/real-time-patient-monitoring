@@ -471,7 +471,10 @@ def test_app_mounts_the_alert_panel_alongside_the_overview():
     assert "not configured" in text
     assert "<DisclaimerFooter" in text
     overview_at = text.index("<PatientOverview")
-    unconfigured_at = text.index("not configured")
+    # Narrowed by AUT-06, which adds an earlier "Sign-in is not configured."
+    # message above the signed-in branch. Anchor on the API-base-URL fallback
+    # itself so this still fails if the panel moves into that fallback.
+    unconfigured_at = text.index("API base URL is not configured.")
     assert text.index("<ActiveAlerts") < unconfigured_at
     assert overview_at < unconfigured_at
 
