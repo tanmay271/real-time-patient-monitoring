@@ -10,3 +10,5 @@ WEB-03 alert severity presentation - local verification, 2026-12-03
    passed after it. The icons are hidden from assistive technology and the
    text labels remain in each table cell. Unexpected and missing values keep
    their existing text and placeholder behavior.
+4. Repeated the grayscale check with the alert panel and patient overview
+   together. Both displayed the visible labels and distinct icons.

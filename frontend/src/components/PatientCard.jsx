@@ -1,3 +1,5 @@
+import StatusLabel from "./StatusLabel.jsx";
+
 export default function PatientCard({ patient }) {
   return (
     <article className="patient-card" aria-labelledby={`heading-${patient.patient_id}`}>
@@ -9,7 +11,7 @@ export default function PatientCard({ patient }) {
         </div>
         <div>
           <dt>Status</dt>
-          <dd>{patient.status}</dd>
+          <dd><StatusLabel status={patient.status} /></dd>
         </div>
         {patient.vitals.map(({ field, label, value }) => (
           <div key={field}>

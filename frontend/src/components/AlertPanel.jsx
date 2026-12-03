@@ -1,12 +1,4 @@
-function AlertSeverity({ severity }) {
-  if (severity === "critical") {
-    return <><span aria-hidden="true">◆</span> Critical</>;
-  }
-  if (severity === "warning") {
-    return <><span aria-hidden="true">▲</span> Warning</>;
-  }
-  return severity;
-}
+import StatusLabel from "./StatusLabel.jsx";
 
 export default function AlertPanel({ rows, loaded, unusable = 0 }) {
   return (
@@ -34,7 +26,7 @@ export default function AlertPanel({ rows, loaded, unusable = 0 }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.alert_id}>
-                <td><AlertSeverity severity={row.severity} /></td>
+                <td><StatusLabel status={row.severity} /></td>
                 <td>{row.patient_id}</td>
                 <td>{row.rule}</td>
                 <td>{row.created_at}</td>
