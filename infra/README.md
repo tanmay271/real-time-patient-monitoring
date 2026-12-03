@@ -238,6 +238,7 @@ if ($LASTEXITCODE -ne 0 -or !$targetStackId -or $targetStackId -eq 'None') {
 }
 aws cloudformation list-stack-resources --stack-name $targetStackId --region us-east-1 `
   --query 'StackResourceSummaries[?LogicalResourceId==`FrontendBucket`].[LogicalResourceId,PhysicalResourceId]' --output table
+if ($LASTEXITCODE -ne 0) { throw 'Could not verify the frontend bucket.' }
 ```
 
 If the stack's `FrontendBucket` contains a frontend build, empty that exact
