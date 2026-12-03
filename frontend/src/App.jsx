@@ -5,6 +5,7 @@ import DisclaimerFooter from "./components/DisclaimerFooter.jsx";
 import LoginForm from "./components/LoginForm.jsx";
 import SignOutButton from "./components/SignOutButton.jsx";
 import ActiveAlerts from "./pages/ActiveAlerts.jsx";
+import PatientDetail from "./pages/PatientDetail.jsx";
 import PatientOverview from "./pages/PatientOverview.jsx";
 
 export default function App() {
@@ -32,6 +33,7 @@ export default function App() {
                 getIdToken={getIdToken}
                 onUnauthorized={signOut}
               />
+              <PatientDetail apiBaseUrl={apiBaseUrl} />
               <ActiveAlerts apiBaseUrl={apiBaseUrl} />
             </>
           ) : (

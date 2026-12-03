@@ -473,8 +473,8 @@ def test_an_unusable_duplicate_never_displaces_the_usable_reading():
     ],
 )
 def test_readings_outside_the_data_dictionary_are_dropped_and_counted(overrides):
-    bad = reading("P001", index=0, **overrides)
-    good = reading("P001", index=1, spo2=97, timestamp="2026-11-17T14:22:09Z")
+    bad = reading(index=0, **overrides)
+    good = reading(index=1, spo2=97, timestamp="2026-11-17T14:22:09Z")
     result = trend([bad, good])
     assert values(result, "spo2", "spo2") == [97]
     assert result["point_count"] == 1
