@@ -23,6 +23,8 @@ Sign in with the email address and permanent password of your project Cognito
 account. The dashboard restores your session after a page reload. **Sign out**
 clears the session and stops dashboard polling.
 
+For administrator setup and password resets, see [Demo user setup](../docs/demo-users.md).
+
 Once the Cognito variables are set, dashboard requests carry a bearer ID token.
 Point `VITE_API_BASE_URL` only at this project's API. Use intercepted responses
 for local mock data so the token stays out of requests to third-party hosts.
