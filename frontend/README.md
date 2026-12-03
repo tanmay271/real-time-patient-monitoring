@@ -57,6 +57,17 @@ Because localhost is outside that rule, setting the invoke URL on a local page
 still leaves the three cards showing placeholders. Local viewing of values
 needs an HTTPS endpoint that allows the local origin, or intercepted responses.
 
+The patient detail view uses Recharts to show SpO2, heart rate, temperature and
+blood pressure for one selected patient (`P001`, `P002` or `P003`) at a time.
+It polls `GET /patients/{patient_id}/readings` every 3 s without a page reload,
+using the route’s default limit of 100 readings. The API returns readings newest
+first, and the charts plot them in time order, with the oldest on the left and
+each point labelled with its UTC time. A failed poll keeps the last chart on
+screen. A successful response with no usable readings shows “No readings to chart yet.”
+These charts are an educational prototype and are not medical guidance. The same
+CORS restriction applies, so a local page calling the deployed API shows the chart
+empty state.
+
 Build and preview the static frontend with:
 
 ```powershell
