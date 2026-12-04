@@ -1,0 +1,12 @@
+WEB-07 acknowledge and resolve controls - local verification, 2026-12-03
+
+Headless Edge used intercepted synthetic responses. An active alert displayed
+Acknowledge and sent one PATCH with the action and ID token during a double
+click. After the acknowledgement, a stale active response did not put the
+alert back. The Acknowledged list displayed Resolve. A simulated HTTP 503
+showed failure feedback and allowed a retry. A confirmed resolution removed
+the row and displayed success.
+
+Unit checks cover filtering each list, the PATCH wire body, and refusal to
+send without a token. Live acceptance of PATCH requests depends on AUT-03
+attaching the JWT authorizer and supplying the actor claim to the API.

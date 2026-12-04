@@ -11,8 +11,8 @@ function isPlainObject(value) {
   return prototype === Object.prototype || prototype === null;
 }
 
-function isActiveAlert(alert) {
-  return isPlainObject(alert) && alert.status === ACTIVE_STATUS;
+function matchesStatus(alert, status) {
+  return isPlainObject(alert) && alert.status === status;
 }
 
 function hasUsableAlertId(alertId) {
@@ -55,20 +55,20 @@ function compareRows(left, right) {
   );
 }
 
-export function countUnusableActiveAlerts(alerts) {
+export function countUnusableAlerts(alerts, status = ACTIVE_STATUS) {
   if (!Array.isArray(alerts)) return 0;
 
   return alerts.filter(
-    (alert) => isActiveAlert(alert) && !hasUsableAlertId(alert.alert_id),
+    (alert) => matchesStatus(alert, status) && !hasUsableAlertId(alert.alert_id),
   ).length;
 }
 
-export function toAlertRows(alerts) {
+export function toAlertRows(alerts, status = ACTIVE_STATUS) {
   if (!Array.isArray(alerts)) return [];
 
   const rows = [];
   for (const alert of alerts) {
-    if (!isActiveAlert(alert)) continue;
+    if (!matchesStatus(alert, status)) continue;
 
     const { alert_id, patient_id, rule, severity, created_at } = alert;
     if (!hasUsableAlertId(alert_id)) continue;
@@ -78,7 +78,7 @@ export function toAlertRows(alerts) {
       patient_id: textOrPlaceholder(patient_id),
       rule: textOrPlaceholder(rule),
       severity: textOrPlaceholder(severity),
-      status: ACTIVE_STATUS,
+      status,
       created_at:
         typeof created_at === "string" && TIMESTAMP_PATTERN.test(created_at)
           ? created_at
