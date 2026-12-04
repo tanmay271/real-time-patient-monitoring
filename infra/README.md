@@ -216,19 +216,61 @@ responses fall outside the project error envelope. HTTP APIs lack support for
 customizing these gateway response bodies, and no project code runs for these
 requests.
 
-## Teardown
+## Teardown (`INF-08`)
 
-Remove a contributor's main stack with:
+Stop the simulator and any frontend uploads targeting the stack. Use the AWS
+CLI profile that deployed it, and check the exact stack in CloudFormation in
+`us-east-1`. A contributor stack is named `patient-monitoring-<your-name>`.
+A task stack adds `-<taskid>`. Repeat these steps for each stack you own.
+The shared demo stack and shared SAM artifact stack and bucket have separate
+owners and are out of scope for contributor teardown.
 
-```text
-sam delete --stack-name patient-monitoring-<your-name>
+```powershell
+$targetStack = Read-Host 'Exact contributor or task stack name'
+if ($targetStack -notmatch '^patient-monitoring-[a-zA-Z0-9-]+$' -or
+    $targetStack -eq 'patient-monitoring-demo') {
+  throw 'Select a contributor or task stack you own.'
+}
+$targetStackId = aws cloudformation describe-stacks --stack-name $targetStack --region us-east-1 `
+  --query 'Stacks[0].StackId' --output text
+if ($LASTEXITCODE -ne 0 -or !$targetStackId -or $targetStackId -eq 'None') {
+  throw 'Could not verify the target stack.'
+}
+aws cloudformation list-stack-resources --stack-name $targetStackId --region us-east-1 `
+  --query 'StackResourceSummaries[?LogicalResourceId==`FrontendBucket`].[LogicalResourceId,PhysicalResourceId]' --output table
+if ($LASTEXITCODE -ne 0) { throw 'Could not verify the frontend bucket.' }
 ```
 
-Remove a task-scoped stack the same way, with its own suffixed name:
+If the stack's `FrontendBucket` contains a frontend build, empty that exact
+bucket in the S3 console before deleting the stack. Keep the bucket itself for
+CloudFormation to remove. An empty bucket can go straight to the next step.
+[S3 bucket emptying procedure](https://docs.aws.amazon.com/AmazonS3/latest/userguide/empty-bucket.html)
 
-```text
-sam delete --stack-name patient-monitoring-<your-name>-<taskid>
+```powershell
+sam delete --stack-name $targetStack --region us-east-1
+if ($LASTEXITCODE -ne 0) { throw 'Inspect CloudFormation events before retrying.' }
+aws cloudformation wait stack-delete-complete --stack-name $targetStackId --region us-east-1
+if ($LASTEXITCODE -ne 0) { throw 'CloudFormation has not confirmed deletion.' }
 ```
+
+Check the stack name at SAM's confirmation prompt. Keep any shared artifact
+bucket and decline companion-resource deletion if prompted. The waiter uses
+the original stack ID so a later stack with the same name is a separate target.
+[SAM delete reference](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-cli-command-reference-sam-delete.html) ·
+[CloudFormation waiter reference](https://docs.aws.amazon.com/cli/latest/reference/cloudformation/wait/stack-delete-complete.html)
+
+If CloudFormation reports `DELETE_FAILED`, inspect the Events tab for the
+failed logical resource and reason. For a nonempty frontend bucket, confirm
+its physical name again, empty it, and rerun the same deletion. The current
+template manages both Lambda log groups. For an older stack, check for the
+two exact function log groups that may have been created outside the stack.
+
+The [INF-06 teardown record](../docs/evidence/INF-06-personal-stack.txt)
+shows a task stack deleted by `sam delete`, followed by a stack lookup that
+confirmed it was gone. That rehearsal used an empty frontend bucket.
+The [INF-08 teardown record](../docs/evidence/INF-08-teardown.txt) covers a
+task stack after a frontend build was published. CloudFormation confirmed
+deletion of all 22 stack-managed resources.
 
 ## Scoping approach (`INF-03`)
 

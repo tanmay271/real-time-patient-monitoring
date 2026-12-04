@@ -1,0 +1,24 @@
+INF-08 - Scratch-stack teardown verification
+
+Date: 2026-12-04 15:16 UTC
+Stack: patient-monitoring-tanmay-web09
+Region: us-east-1
+
+The stack operator emptied the frontend bucket after publishing the dashboard,
+ran sam delete, and waited for stack-delete-complete. The shared SAM artifact
+bucket was retained.
+
+Independent checks after deletion:
+- CloudFormation ListStacks reports DELETE_COMPLETE for the task stack.
+- ListStackResources on that stack returns 22 resources, all DELETE_COMPLETE.
+- S3 HeadBucket returns 404 for the stack's frontend bucket.
+- DynamoDB DescribeTable returns ResourceNotFoundException for the patients,
+  readings, and alerts tables.
+- Lambda GetFunction returns ResourceNotFoundException for both functions.
+- CloudFront GetDistribution returns NoSuchDistribution.
+- Cognito DescribeUserPool returns ResourceNotFoundException.
+- API Gateway GetApi returns NotFoundException.
+
+The contributor's IAM policy does not allow a direct DescribeLogGroups query.
+CloudFormation reports DELETE_COMPLETE for both stack-managed log groups.
+No account identifiers, resource IDs, URLs, or credentials are recorded here.
