@@ -3,8 +3,8 @@ import json
 import random
 import time
 import uuid
-from datetime import datetime, timezone
-
+from datetime import UTC, datetime
+from typing import Literal
 
 PATIENT_IDS = ["P001", "P002", "P003"]
 
@@ -34,14 +34,14 @@ BASELINES = {
 
 
 def _now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _now_iso() -> str:
     return _now_utc().strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _clamp(value: int | float, lower: int | float, upper: int | float) -> int | float:
+def _clamp(value: float, lower: float, upper: float) -> int | float:
     return max(lower, min(upper, value))
 
 
@@ -49,9 +49,7 @@ def generate_reading(patient_id: str) -> dict:
     baseline = BASELINES[patient_id]
     heart_rate = int(_clamp(baseline["heart_rate"] + random.randint(-4, 4), 30, 220))
     spo2 = int(_clamp(baseline["spo2"] + random.randint(-1, 1), 50, 100))
-    systolic_bp = int(
-        _clamp(baseline["systolic_bp"] + random.randint(-4, 4), 70, 200)
-    )
+    systolic_bp = int(_clamp(baseline["systolic_bp"] + random.randint(-4, 4), 70, 200))
     diastolic_bp = int(
         _clamp(baseline["diastolic_bp"] + random.randint(-3, 3), 40, 120)
     )
@@ -77,17 +75,97 @@ def generate_batch() -> dict:
     return {"readings": [generate_reading(patient_id) for patient_id in PATIENT_IDS]}
 
 
+def run_normal_scenario(
+    iterations: int, interval: float, randomize_interval: bool = False
+) -> list[dict[str, list]]:
+    readings = []
+
+    for i in range(iterations):
+        batch = generate_batch()
+        print(json.dumps(batch))
+        readings.append(batch)
+
+        if randomize_interval and i < iterations - 1:
+            time.sleep(random.uniform(interval * 0.5, interval * 1.5))
+        elif i < iterations - 1:
+            time.sleep(interval)
+
+    return readings
+
+
+def run_scenario(
+    iterations: int,
+    interval: float,
+    field: Literal["spo2", "heart_rate", "temperature_c"],
+    critical_threshold: float,
+    patient: str = "P002",
+    randomize_interval: bool = False,
+) -> list[dict[str, list]]:
+    readings = []
+
+    baseline = BASELINES[patient][field]
+
+    for i in range(iterations):
+        batch = {"readings": []}
+
+        for patient_id in PATIENT_IDS:
+            if patient_id == patient:
+                reading = generate_reading(patient_id)
+                # The trajectory stays between the baseline and the threshold.
+                value = baseline + (critical_threshold - baseline) * (i + 1) / iterations
+                reading[field] = round(value, 1) if field == "temperature_c" else round(value)
+
+                batch["readings"].append(reading)
+            else:
+                batch["readings"].append(generate_reading(patient_id))
+
+        readings.append(batch)
+        print(json.dumps(batch))
+
+        if randomize_interval and i < iterations - 1:
+            time.sleep(random.uniform(interval * 0.5, interval * 1.5))
+        elif i < iterations - 1:
+            time.sleep(interval)
+
+    return readings
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--scenario", choices=["normal"], default="normal")
+    parser.add_argument(
+        "--scenario",
+        choices=["normal", "falling_oxygen", "high_heart_rate", "fever"],
+        default="normal",
+    )
     parser.add_argument("--iterations", type=int, default=1)
     parser.add_argument("--interval", type=float, default=5.0)
     args = parser.parse_args(argv)
 
-    for iteration in range(args.iterations):
-        print(json.dumps(generate_batch()))
-        if iteration < args.iterations - 1:
-            time.sleep(args.interval)
+    # Scenario thresholds are educational project settings, not clinical guidance.
+    match args.scenario:
+        case "normal":
+            run_normal_scenario(args.iterations, args.interval)
+        case "falling_oxygen":
+            run_scenario(
+                iterations=args.iterations,
+                interval=args.interval,
+                field="spo2",
+                critical_threshold=89,
+            )
+        case "high_heart_rate":
+            run_scenario(
+                iterations=args.iterations,
+                interval=args.interval,
+                field="heart_rate",
+                critical_threshold=130,
+            )
+        case "fever":
+            run_scenario(
+                iterations=args.iterations,
+                interval=args.interval,
+                field="temperature_c",
+                critical_threshold=39.0,
+            )
 
 
 if __name__ == "__main__":
