@@ -1,11 +1,18 @@
 import StatusLabel from "./StatusLabel.jsx";
 
-export default function AlertPanel({ rows, loaded, unusable = 0 }) {
+export default function AlertPanel({ rows, loaded, failed, unusable = 0 }) {
   return (
     <section aria-label="Active alerts">
       <h2>Active alerts</h2>
+      {failed && (
+        <p role="status">
+          {loaded
+            ? "Alerts could not be refreshed. Showing the last available result."
+            : "Alert data is unavailable. Retrying automatically."}
+        </p>
+      )}
       {!loaded ? (
-        <p>Waiting for alert data.</p>
+        !failed && <p role="status">Waiting for alert data.</p>
       ) : rows.length === 0 ? (
         unusable > 0 ? (
           <p>The panel could not display the active alert records it received.</p>
