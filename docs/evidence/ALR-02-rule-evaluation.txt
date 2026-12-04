@@ -1,0 +1,43 @@
+ALR-02 - rule evaluation: SpO2, heart rate, fever, BP, combinations
+Date: 2026-12-03. All thresholds are educational project settings, not clinical guidance.
+
+1. Checks (local)
+$ python -m pytest tests/unit/test_alr02_rule_evaluation.py -q
+58 passed
+$ python -m pytest tests/unit -q -p no:cacheprovider
+1184 passed
+$ sam validate --lint -t infra/template.yaml
+infra/template.yaml is a valid SAM Template
+Committed-identifier scan (CI pattern): no matches
+
+2. Behaviour covered (values computed from src/ingest/config.py)
+low_spo2          below warning, at warning, below critical, at critical, beyond critical
+high_heart_rate   same five positions
+fever             same five positions, as Decimal and as float; plus a threshold
+                  a float cannot represent exactly (38.3)
+abnormal_bp       13 cases: systolic alone, diastolic alone, mixed sides;
+                  always one rule, the worse side decides
+combination       each single rule (none), all 6 pairs, all 4 rules,
+                  critical + warning (counts), all critical (combination stays warning)
+contract          the 5 rule ids match docs/table-design.md; severities are
+                  warning/critical; results have exactly rule and severity;
+                  the input reading is not modified
+one-file tuning   thresholds and the combination minimum are read from config at
+                  call time; alerts.py holds no numeric or Decimal literal
+end to end        a JSON batch through validation.validate_batch, then evaluated:
+                  normal -> []
+                  SpO2 at critical -> low_spo2 critical
+                  HR and temperature at warning -> high_heart_rate, fever, combination
+
+3. Mutation check (temporary edits to alerts.py, restored afterwards)
+spo2 <= warning  changed to <                       8 failed
+heart_rate >= critical  changed to >                2 failed
+BP "or diastolic" changed to "and diastolic"        10 failed
+combination >= minimum  changed to >                10 failed
+Decimal(str(temperature)) changed to Decimal(temp)  1 failed
+restored file                                       58 passed
+
+4. Scope
+No AWS deployment: the template and the ingest handler are unchanged. The
+evaluator is called once readings are persisted (ING-03) and alerts are
+created (ALR-04). Debounce is ALR-03.
