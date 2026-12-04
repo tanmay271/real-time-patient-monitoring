@@ -5,7 +5,7 @@ import os
 import base64
 import binascii
 
-from ingest import validation
+from ingest import validation, writer
 
 
 def table_names():
@@ -17,9 +17,10 @@ def table_names():
 
 
 def lambda_handler(event, context):
-    """Validate an ingestion batch; readings are not persisted until ING-03.
+    """Validate an ingestion batch and persist each valid reading.
 
-    Request counts and the structured log line are added with ING-06.
+    Response counts and the structured log line are finalised in ING-06;
+    duplicate stays 0 until ING-04.
     """
     try:
         body_text = event.get("body")
@@ -30,6 +31,9 @@ def lambda_handler(event, context):
                 raise validation.BatchError("request body must be valid base64-encoded UTF-8") from None
 
         valid_readings, errors = validation.validate_batch(body_text)
+        tables = table_names()
+        for reading in valid_readings:
+            writer.write_reading(tables, reading)
         response = {
             "accepted": len(valid_readings),
             "rejected": len(errors),
