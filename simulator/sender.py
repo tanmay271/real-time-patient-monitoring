@@ -6,16 +6,19 @@ botocore. Credentials come from botocore's default chain (AWS_PROFILE,
 never printed or logged. Summary lines carry counts and status only, never
 patient values or identifiers.
 """
+import http.client
 import json
 import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
 import botocore.session
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
+from botocore.exceptions import BotoCoreError, ClientError
 
 SERVICE = "execute-api"
 REGION = "us-east-1"
@@ -23,7 +26,12 @@ TIMEOUT_SECONDS = 5
 MAX_RETRIES = 3
 BACKOFF_SECONDS = (0.5, 1.0, 2.0)
 
-_urlopen = urllib.request.urlopen
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_urlopen = urllib.request.build_opener(_NoRedirect()).open
 _sleep = time.sleep
 
 
@@ -93,9 +101,35 @@ def _failure_line(label, attempts, status, raw, reason):
     return f"{label}: rejected by server (HTTP {status})"
 
 
+def _readings_url(api_url):
+    parts = urllib.parse.urlsplit(api_url)
+    if (
+        parts.scheme != "https"
+        or not parts.hostname
+        or parts.username is not None
+        or "?" in api_url
+        or "#" in api_url
+        or any(char.isspace() or ord(char) < 32 for char in api_url)
+    ):
+        raise ValueError("expected an HTTPS API base URL")
+    # Accessing port validates its format and supported range.
+    if parts.port == 0:
+        raise ValueError("invalid port")
+    return api_url.rstrip("/") + "/readings"
+
+
 def send_batch(api_url, batch, batch_number, profile=None):
     label = f"batch {batch_number}"
-    credentials = _load_credentials(profile)
+    try:
+        url = _readings_url(api_url)
+    except ValueError:
+        print(f"{label}: not sent, --api-url must be an HTTPS API base URL.")
+        return SendResult(ok=False, attempts=0)
+    try:
+        credentials = _load_credentials(profile)
+    except (BotoCoreError, ClientError, OSError):
+        print(f"{label}: not sent, could not load AWS credentials. Check AWS_PROFILE or --profile.")
+        return SendResult(ok=False, attempts=0)
     if credentials is None:
         print(
             f"{label}: not sent, no AWS credentials found. "
@@ -103,12 +137,15 @@ def send_batch(api_url, batch, batch_number, profile=None):
         )
         return SendResult(ok=False, attempts=0)
 
-    url = api_url.rstrip("/") + "/readings"
     body = json.dumps(batch).encode("utf-8")
     attempts = 0
     while True:
         attempts += 1
-        headers = _sign(url, body, credentials)
+        try:
+            headers = _sign(url, body, credentials)
+        except (BotoCoreError, ClientError, OSError):
+            print(f"{label}: not sent, could not sign with AWS credentials. Check AWS_PROFILE or --profile.")
+            return SendResult(ok=False, attempts=attempts - 1)
         request = urllib.request.Request(url, data=body, headers=headers, method="POST")
         status, raw, reason = None, b"", None
         try:
@@ -118,12 +155,13 @@ def send_batch(api_url, batch, batch_number, profile=None):
         except urllib.error.HTTPError as err:
             status = err.code
             try:
-                raw = err.read()
-            except Exception:
+                with err:
+                    raw = err.read()
+            except (http.client.HTTPException, OSError):
                 raw = b""
         except (socket.timeout, TimeoutError):
             reason = "timeout"
-        except (urllib.error.URLError, OSError):
+        except (http.client.HTTPException, OSError):
             reason = "network error"
 
         retryable = reason is not None or _is_retryable(status)

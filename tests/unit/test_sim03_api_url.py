@@ -5,6 +5,7 @@ package, matches the test_simulator.py convention). The HTTP layer, the
 retry sleep and the credential lookup are all mocked: no network access, no
 real AWS credentials, only fake static credentials for signing.
 """
+import http.client
 import importlib.util
 import io
 import json
@@ -12,10 +13,12 @@ import socket
 import subprocess
 import sys
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
 from botocore.credentials import Credentials
+from botocore.exceptions import CredentialRetrievalError, ProfileNotFound
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SIMULATOR_DIR = REPO_ROOT / "simulator"
@@ -113,6 +116,72 @@ def harness(monkeypatch):
 
 def send(**kwargs):
     return sender.send_batch(API_URL, BATCH, 1, **kwargs)
+
+
+def test_truncated_response_body_retries(harness):
+    class TruncatedResponse(FakeResponse):
+        def read(self):
+            raise http.client.IncompleteRead(b"partial")
+
+    harness.outcomes = [TruncatedResponse(), FakeResponse()]
+    result = send()
+    assert result.ok and result.attempts == 2
+    assert harness.sleeps == [0.5]
+
+
+def test_signed_post_does_not_follow_redirect(harness, monkeypatch, capsys):
+    requests = []
+
+    def redirect(_handler, request):
+        requests.append(request)
+        response = urllib.response.addinfourl(
+            io.BytesIO(b""),
+            {"location": "https://redirect.example.invalid/"},
+            request.full_url,
+            302,
+        )
+        response.msg = "Found"
+        return response
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", redirect)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), sender._NoRedirect())
+    monkeypatch.setattr(sender, "_urlopen", opener.open)
+    result = send()
+    assert not result.ok and result.status == 302
+    assert [request.get_method() for request in requests] == ["POST"]
+    assert "HTTP 302" in capsys.readouterr().out
+
+
+def test_unknown_profile_is_reported(harness, monkeypatch, capsys):
+    def missing_profile(_profile):
+        raise ProfileNotFound(profile="unavailable")
+
+    monkeypatch.setattr(sender, "_load_credentials", missing_profile)
+    result = send(profile="unavailable")
+    assert not result.ok and result.attempts == 0
+    assert not harness.requests
+    assert "could not load AWS credentials" in capsys.readouterr().out
+
+
+def test_credential_refresh_error_is_reported(harness, monkeypatch, capsys):
+    def failed_refresh(*_args):
+        raise CredentialRetrievalError(provider="test", error_msg="private detail")
+
+    monkeypatch.setattr(sender, "_sign", failed_refresh)
+    result = send()
+    assert not result.ok and result.attempts == 0
+    assert not harness.requests
+    output = capsys.readouterr().out
+    assert "could not sign with AWS credentials" in output
+    assert "private detail" not in output
+
+
+@pytest.mark.parametrize("api_url", ["relative-url", "https://host:bad", "http://host"])
+def test_invalid_api_url_is_reported_before_signing(api_url, harness, capsys):
+    result = sender.send_batch(api_url, BATCH, 1)
+    assert not result.ok and result.attempts == 0
+    assert not harness.requests
+    assert "HTTPS API base URL" in capsys.readouterr().out
 
 
 # --- signing ---------------------------------------------------------------
@@ -240,7 +309,7 @@ def test_retries_5xx(harness, status):
 
 
 def test_gives_up_after_three_retries_four_attempts(harness, capsys):
-    harness.outcomes = [http_error(503)] * 4
+    harness.outcomes = [http_error(503) for _ in range(4)]
     result = send()
     out = capsys.readouterr().out
     assert not result.ok
@@ -251,7 +320,7 @@ def test_gives_up_after_three_retries_four_attempts(harness, capsys):
 
 
 def test_backoff_between_retries_is_increasing_and_bounded(harness):
-    harness.outcomes = [http_error(503)] * 4
+    harness.outcomes = [http_error(503) for _ in range(4)]
     send()
     assert len(harness.sleeps) == 3
     assert harness.sleeps == sorted(harness.sleeps)
@@ -359,7 +428,7 @@ def test_timeout_failure_is_described_as_timeout(harness, capsys):
 
 
 def test_summary_has_no_patient_values_or_ids(harness, capsys):
-    harness.outcomes = [http_error(503)] * 4
+    harness.outcomes = [http_error(503) for _ in range(4)]
     send()
     out = capsys.readouterr().out
     for reading in BATCH["readings"]:
