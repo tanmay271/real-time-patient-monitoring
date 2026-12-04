@@ -52,7 +52,10 @@ def test_package_declares_react_18_and_vite():
     assert package["private"] is True
     assert re.match(r"^\^?18\.", package["dependencies"]["react"])
     assert re.match(r"^\^?18\.", package["dependencies"]["react-dom"])
-    assert set(package["dependencies"]) == {"react", "react-dom"}
+    # Narrowed by AUT-06, which adds the Cognito auth dependency. WEB-01's point
+    # is that React 18 is pinned and that the scaffold carries no extra runtime
+    # dependency of its own, not that the list can never grow.
+    assert {"react", "react-dom"} <= set(package["dependencies"])
     assert set(package["devDependencies"]) == {"vite", "@vitejs/plugin-react"}
 
 
@@ -165,7 +168,14 @@ def test_env_example_holds_only_the_placeholder():
         for line in read(FRONTEND / ".env.example").splitlines()
         if line.strip() and not line.strip().startswith("#")
     ]
-    assert assignments == [f"VITE_API_BASE_URL={PLACEHOLDER_URL}"]
+    # Narrowed by AUT-06, which adds the two Cognito variables. WEB-01's point is
+    # that its own variable is present as a placeholder and that no line in this
+    # committed file carries a real value, not that it is the only line.
+    assert f"VITE_API_BASE_URL={PLACEHOLDER_URL}" in assignments
+    for assignment in assignments:
+        name, _, value = assignment.partition("=")
+        assert name.startswith("VITE_"), assignment
+        assert "{" in value and "}" in value, assignment
     assert not is_ignored("frontend/.env.example")
 
 

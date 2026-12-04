@@ -305,7 +305,7 @@ ARN-pattern support varies by service, so each statement is verified against the
 
 ### 4.4 Ingestion route protection
 
-`POST /readings` is a write path into the database and is not left open. Decided during `AUT-04`; the two acceptable options are an API Gateway API key with a usage plan, or AWS IAM request signing from the simulator. The Cognito JWT authorizer is not used on this route because the simulator is not an interactive browser client.
+`POST /readings` uses AWS IAM (SigV4) request signing, as decided in `AUT-04` and already specified in `docs/api.md`. The caller needs an `execute-api:Invoke` grant for this route. API keys with usage plans require a REST API, and this project uses an HTTP API. The simulator is a noninteractive client and signs requests with AWS credentials. Cognito JWT authorization serves the dashboard's interactive browser clients.
 
 ### 4.5 Public repository discipline
 
@@ -320,6 +320,18 @@ Two controls, both in `OPS`:
 2. `docs/cost-log.md` with a weekly dated entry from the Billing dashboard.
 
 Standing rule: no simulator is left running unattended. The cost risk in this architecture is not the services, it is a forgotten loop.
+
+### 4.7 Dashboard sign-in
+
+The dashboard uses the Amplify auth module with Cognito email and password sign-in
+via Secure Remote Password (SRP). Amplify restores the browser session on reload
+and clears it on sign-out. Each dashboard request reads the current ID token and
+sends it in `Authorization: Bearer <token>`. The ID token supplies the `email`
+claim used by the alert acknowledgment API, with `sub` as its fallback.
+
+Set `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_USER_POOL_CLIENT_ID` from the
+stack outputs in the gitignored frontend `.env` before starting or building the
+frontend.
 
 ---
 
@@ -816,9 +828,6 @@ A contributor or coding session that needs one of these raises it rather than pi
 
 | Decision | Settled by |
 |---|---|
-| Chart library for trend views | `WEB-05` |
-| Cognito React integration library | `AUT-06` |
-| Ingestion route protection mechanism | `AUT-04` |
 | Final threshold values | `ALR-01` |
 
 ---
@@ -830,12 +839,11 @@ A contributor or coding session that needs one of these raises it rather than pi
 | 1 | Confirm Canvas deadlines for status update, slides and presentation | immediately |
 | 2 | Confirm whether the AWS account has a hard spend limit or only Budgets alerts | `OPS-03` |
 | 3 | Assign owners to the 11 workstreams | before Wave 1 |
-| 4 | Choose the ingestion protection mechanism: API key or IAM signing | `AUT-04` |
-| 5 | Confirm final threshold values | `ALR-01` |
-| 6 | Verify `${aws:username}` ARN patterns per service | `INF-03` |
-| 7 | Assign the six speaking sections | `DOC-06` |
+| 4 | Confirm final threshold values | `ALR-01` |
+| 5 | Verify `${aws:username}` ARN patterns per service | `INF-03` |
+| 6 | Assign the six speaking sections | `DOC-06` |
 
-Items 1, 2, 3 and 7 sit with the coordinator until item 3 assigns workstream owners; items 4, 5 and 6 belong to whoever takes the named task.
+Items 1, 2, 3 and 6 sit with the coordinator until item 3 assigns workstream owners. Items 4 and 5 belong to whoever takes the named task.
 
 ---
 

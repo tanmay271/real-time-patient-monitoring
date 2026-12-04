@@ -12,22 +12,63 @@ npm ci
 npm run dev
 ```
 
+## Sign in
+
+Set `VITE_COGNITO_USER_POOL_ID` from the `CognitoUserPoolId` stack output and
+`VITE_COGNITO_USER_POOL_CLIENT_ID` from `CognitoUserPoolClientId` in the gitignored
+`frontend/.env`. Set both before starting Vite or building the dashboard. The app
+reports that sign-in is unconfigured if either value is missing or malformed.
+
+Sign in with the email address and permanent password of your project Cognito
+account. The dashboard restores your session after a page reload. **Sign out**
+clears the session and stops dashboard polling.
+
+For administrator setup and password resets, see [Demo user setup](../docs/demo-users.md).
+
+Once the Cognito variables are set, dashboard requests carry a bearer ID token.
+Point `VITE_API_BASE_URL` only at this project's API. Use intercepted responses
+for local mock data so the token stays out of requests to third-party hosts.
+
+## API setup
+
 Once the API is part of the template, get your stack's API invoke URL from its
 CloudFormation outputs and set `VITE_API_BASE_URL` to that value in `.env`
 only. Never put the URL in a committed file. The value is read at build time and
 is public in the browser bundle, so it must not contain secrets. With no valid
-value, the page reports that the API base URL is not configured. When configured,
-the overview shows cards for all three synthetic patients and polls `GET /patients`
+value, the signed-in page reports that the API base URL is not configured. When
+configured, the overview shows cards for all three synthetic patients and polls `GET /patients`
 every 3 s, updating the values without reloading the page. Polls never overlap:
 if one takes longer than 3 s, the next starts as soon as it settles. A request
-still pending after 10 s is abandoned. Failed polls leave the last displayed
-values in place.
+still pending after 10 s is abandoned. A `401` response signs you out. Other poll
+failures leave the last displayed values in place.
 
-Setting the invoke URL alone does not show live values on a local page. The
-deployed API has no CORS rule, and API-07 plans a rule for the CloudFront origin
-only, so API-07 will not enable localhost. A local page calling the deployed API
-shows the three cards with placeholders. Local viewing of values needs an HTTPS
-endpoint that allows the local origin, or intercepted responses.
+The Active alerts panel polls `GET /alerts?status=active` every 3 s using
+the same polling rules as the patient overview. It lists critical alerts first,
+then warnings, with the newest alerts first within each severity. Creation times
+that match the UTC wire format are shown as received with a trailing `Z`. The
+panel displays “Waiting for alert data.” until the first successful response and
+“No active alerts.” when a successful response contains no active records. If
+active records arrive and none has a usable ID, the panel displays “The panel
+could not display the active alert records it received.” AUT-03 will require a
+Cognito JWT for `GET /alerts`, and AUT-06 will add the token to browser requests.
+Between those changes, requests will fail and the panel will stay in the waiting
+state on page load.
+
+The API's CORS configuration allows only the CloudFront distribution origin.
+Because localhost is outside that rule, setting the invoke URL on a local page
+still leaves the three cards showing placeholders. Local viewing of values
+needs an HTTPS endpoint that allows the local origin, or intercepted responses.
+
+The patient detail view uses Recharts to show SpO2, heart rate, temperature and
+blood pressure for one selected patient (`P001`, `P002` or `P003`) at a time.
+It polls `GET /patients/{patient_id}/readings` every 3 s without a page reload,
+using the route’s default limit of 100 readings. The API returns readings newest
+first, and the charts plot them in time order, with the oldest on the left and
+each point labelled with its UTC time. A failed poll keeps the last chart on
+screen. A successful response with no usable readings shows “No readings to chart yet.”
+These charts are an educational prototype and are not medical guidance. The same
+CORS restriction applies, so a local page calling the deployed API shows the chart
+empty state.
 
 Build and preview the static frontend with:
 
@@ -44,5 +85,5 @@ aws s3 sync dist s3://patient-monitoring-<Env>-frontend
 ```
 
 Production deployment is owned by WEB-09. A local page calling the deployed API
-shows the three cards with placeholders; API-07's planned CloudFront-origin CORS
-rule does not enable localhost.
+still shows placeholders on all three cards because the API-07 CORS rule
+excludes localhost.

@@ -453,8 +453,9 @@ def simulator_module(monkeypatch):
     return _load("simulator_under_test", SIMULATOR_PATH)
 
 
+@pytest.mark.parametrize("scenario", ["normal", "falling_oxygen"])
 def test_api_url_flag_calls_sender_once_per_iteration(
-    simulator_module, monkeypatch, capsys
+    simulator_module, monkeypatch, capsys, scenario
 ):
     calls = []
 
@@ -463,12 +464,16 @@ def test_api_url_flag_calls_sender_once_per_iteration(
 
     monkeypatch.setattr(sender, "send_batch", fake_send)
     simulator_module.main(
-        ["--api-url", API_URL, "--profile", "dev", "--iterations", "2", "--interval", "0"]
+        ["--api-url", API_URL, "--profile", "dev", "--scenario", scenario,
+         "--iterations", "2", "--interval", "0"]
     )
     assert [c[0] for c in calls] == [API_URL, API_URL]
     assert [c[2] for c in calls] == [1, 2]
     assert all(c[3] == "dev" for c in calls)
     assert all(len(c[1]["readings"]) == 3 for c in calls)
+    if scenario == "falling_oxygen":
+        final_batch = calls[-1][1]["readings"]
+        assert next(row["spo2"] for row in final_batch if row["patient_id"] == "P002") == 89
     assert capsys.readouterr().out == ""
 
 

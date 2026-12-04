@@ -1,0 +1,11 @@
+WEB-08 device connection and last reading - local verification, 2026-12-03
+
+A headless Edge fixture displayed Connected, Delayed, and Disconnected for
+three synthetic patients in the overview. The last reading appeared in UTC
+with the wire timestamp in the time element's datetime attribute. A later
+response updated the device label and used the placeholder for an invalid
+timestamp and for missing patient data.
+
+The unit tests cover all three labels, the UTC timestamp, invalid dates,
+and an unrecognized state. The display uses the connection state returned
+by the API so it follows the same thresholds as the backend.

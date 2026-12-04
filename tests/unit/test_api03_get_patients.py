@@ -513,10 +513,16 @@ def test_http_api_is_named_from_env():
     assert "StageName" not in api["Properties"]
 
 
-def test_http_api_leaves_auth_and_cors_to_their_tasks():
+def test_http_api_auth_and_cors_are_owned_by_their_tasks():
+    # Originally asserted this task added neither block. Both have since landed:
+    # AUT-04 added Auth (the IAM authorizer switch for POST /readings, with
+    # AUT-03 to add the JWT authorizer to the same block) and API-07 added
+    # CorsConfiguration. Neither absence assertion can hold any more, so this
+    # asserts both blocks are present instead; each task's own tests own the
+    # detail, and this one fails if either block is dropped from the template.
     properties = _resource("HttpApi")["Properties"]
-    assert "Auth" not in properties
-    assert "CorsConfiguration" not in properties
+    assert properties.get("Auth")
+    assert properties.get("CorsConfiguration")
 
 
 def test_api_function_wiring():

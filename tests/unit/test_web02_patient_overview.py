@@ -258,13 +258,31 @@ def test_a_failed_request_does_not_stop_polling():
             return n;
           },
           onData: (v) => seen.push(v),
+          onError: () => seen.push("failed"),
         });
         await advance(6000);
         stop();
         done(seen);
         """
     )
-    assert result == [1, 3]
+    assert result == [1, "failed", 3]
+
+
+def test_a_timed_out_poll_reports_one_error_and_stopping_reports_none():
+    result = run_polling(
+        """
+        const seen = [];
+        const stop = m.startPolling({
+          ...clock, load: pendingLoad, onData: (v) => seen.push(v),
+          onError: () => seen.push("failed"),
+        });
+        await advance(10000);
+        stop();
+        await advance(0);
+        done({ seen, calls: requests.length });
+        """
+    )
+    assert result == {"seen": ["failed"], "calls": 2}
 
 
 def test_a_throwing_consumer_does_not_stop_polling():
@@ -436,6 +454,27 @@ def test_unexpected_items_are_ignored():
     assert [card["patient_id"] for card in result] == IDS
     assert result[0]["status"] == MISSING
     assert result[1]["status"] == "normal"
+
+
+def test_overview_uses_the_api_connection_state_and_utc_reading_time():
+    result = cards([
+        patient("P001", connection_state="connected"),
+        patient("P002", connection_state="delayed"),
+        patient("P003", connection_state="disconnected"),
+    ])
+    assert [card["connection_state"] for card in result] == [
+        "Connected", "Delayed", "Disconnected",
+    ]
+    assert all(card["latest_reading_at"] == "2026-11-17T14:22:03Z" for card in result)
+
+
+@pytest.mark.parametrize("timestamp", [
+    None, "2026-02-30T14:22:03Z", "2026-11-17T14:22:03+01:00",
+])
+def test_invalid_device_state_or_reading_time_uses_the_missing_fallback(timestamp):
+    result = cards([patient("P001", connection_state="unknown", latest_reading_at=timestamp)])
+    assert result[0]["connection_state"] == MISSING
+    assert result[0]["latest_reading_at"] is None
 
 
 # --- Wiring ---

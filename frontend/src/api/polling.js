@@ -4,6 +4,7 @@ export const REQUEST_TIMEOUT_MS = 10000;
 export function startPolling({
   load,
   onData,
+  onError,
   intervalMs = POLL_INTERVAL_MS,
   timeoutMs = REQUEST_TIMEOUT_MS,
   setTimer = (fn, ms) => setTimeout(fn, ms),
@@ -45,12 +46,11 @@ export function startPolling({
       }
 
       if (stopped) return;
-      if (succeeded) {
-        try {
-          onData(value);
-        } catch {
-          // A consumer error should not interrupt future polling.
-        }
+      try {
+        if (succeeded) onData(value);
+        else onError?.();
+      } catch {
+        // A consumer error should not interrupt future polling.
       }
 
       const delay = Math.max(0, startedAt + intervalMs - now());

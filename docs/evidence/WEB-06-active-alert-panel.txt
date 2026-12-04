@@ -1,0 +1,92 @@
+WEB-06 active alert panel - verification (2026-12-03, Windows, local run)
+Synthetic data only. Every alert below is invented; patient IDs are P001-P003 and
+the API base URL is a made-up value under the reserved .test domain. No stack was
+deployed and no AWS call was made: this task changes the frontend only.
+
+=== Build
+$ npm ci                                   -> 0 vulnerabilities, 9 packages
+$ VITE_API_BASE_URL=https://fake-api.example.test npx vite build
+vite v6.4.6, 37 modules transformed, built in 384ms
+dist/index.html 0.34 kB, dist/assets/index-*.js 150.24 kB (gzip 48.74 kB)
+
+Node on this machine is v24.13.0. The repository pins Node 20 (frontend/.nvmrc,
+CI), so the Node 20 build is the one CI runs; it was not available locally and is
+not covered here.
+
+=== Panel rendering
+AlertPanel was rendered with React's static renderer, driven through the real
+view model (toAlertRows / countUnusableActiveAlerts), with these inputs:
+
+--- 1. before the first successful response
+<section aria-label="Active alerts"><h2>Active alerts</h2>
+<p>Waiting for alert data.</p>
+</section>
+
+--- 2. successful response with no active alerts
+<section aria-label="Active alerts"><h2>Active alerts</h2>
+<p>No active alerts.</p>
+</section>
+
+--- 3. four alerts delivered in the wrong order
+<section aria-label="Active alerts"><h2>Active alerts</h2>
+<table><caption>Alerts by severity and creation time</caption>
+<thead><tr><th scope="col">Severity</th><th scope="col">Patient</th><th scope="col">Rule</th><th scope="col">Raised at (UTC)</th></tr>
+</thead>
+<tbody><tr><td>critical</td><td>P001</td><td>high_heart_rate</td><td>2026-11-17T14:20:00Z</td></tr>
+<tr><td>critical</td><td>P002</td><td>low_spo2</td><td>2026-11-17T14:05:00Z</td></tr>
+<tr><td>warning</td><td>P003</td><td>abnormal_bp</td><td>2026-11-17T14:30:00Z</td></tr>
+<tr><td>warning</td><td>P001</td><td>fever</td><td>2026-11-17T14:00:00Z</td></tr>
+</tbody></table></section>
+
+Both critical rows precede both warning rows, and the newer alert is first inside
+each severity, although the response listed them in none of those orders.
+
+--- 4. non-active, malformed and impossible-timestamp records
+<section aria-label="Active alerts"><h2>Active alerts</h2>
+<table><caption>Alerts by severity and creation time</caption>
+<thead><tr><th scope="col">Severity</th><th scope="col">Patient</th><th scope="col">Rule</th><th scope="col">Raised at (UTC)</th></tr>
+</thead>
+<tbody><tr><td>critical</td><td>—</td><td>—</td><td>2026-11-17T14:42:00Z</td></tr>
+<tr><td>critical</td><td>P002</td><td>low_spo2</td><td>—</td></tr>
+</tbody></table></section>
+
+An acknowledged record, a resolved record, a null and a number were all dropped.
+A record whose patient and rule were null kept its row with placeholders, and a
+record timestamped 2026-99-99T99:99:99Z shows a placeholder and sorts last.
+
+--- 5. a 200 whose only active record has no usable id
+<section aria-label="Active alerts"><h2>Active alerts</h2>
+<p>The panel could not display the active alert records it received.</p>
+</section>
+
+The panel does not claim there are no active alerts when a record arrived that it
+could not display.
+
+=== Refresh without a page reload
+Four polls through the real fetchAlerts and the shared startPolling helper, with
+the HTTP layer replaced by a stub; poll 2 was answered with 500.
+
+t=0.0s poll 1: warning/P002/2026-11-17T15:00:00Z
+t=6.0s poll 3: critical/P002/2026-11-17T15:00:05Z | warning/P002/2026-11-17T15:00:00Z
+t=9.0s poll 4: critical/P002/2026-11-17T15:00:05Z
+polling stopped; the panel never reloaded the page
+
+The failed poll produced no update and did not stop polling. The next successful
+response added a critical alert above the existing warning, and the one after it
+removed the warning that had gone from the response. Polls were 3 s apart and
+never overlapped; stopping the component ends them.
+
+=== Automated checks
+841 unit tests before the review fixes, 855 after, all passing
+(tests/unit/test_web06_alert_panel.py covers the client, the ordering, the row
+contents and the wiring). sam validate --lint passed; the committed-identifier
+scan found no matches in 107 files.
+
+=== Not covered here
+- The Node 20 build and the CI run.
+- A real browser: rendering was verified with React's static renderer and the
+  polling pipeline with a stubbed HTTP layer, not with a page in a browser.
+- A live call to a deployed API. GET /alerts gains a Cognito JWT authorizer at
+  AUT-03 and the browser only sends a token at AUT-06; cross-origin browser
+  access needs API-07, which is scoped to the CloudFront origin.
+- Layout at presentation and projector resolution (WEB-10).
