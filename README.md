@@ -41,6 +41,7 @@ Full design, task breakdown and execution order: **[`docs/architecture.md`](docs
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | Architecture, 78 tasks with dependencies, execution waves, coding conventions (§13) |
 | [`docs/api.md`](docs/api.md) | API contract — authoritative for request and response shapes |
+| [`docs/architecture-diagram.md`](docs/architecture-diagram.md) | Architecture diagram and each request flow in plain language |
 | [`docs/data-dictionary.md`](docs/data-dictionary.md) | Every field, type, unit and valid range |
 | [`docs/disclaimers.md`](docs/disclaimers.md) | Synthetic-data statement and educational-prototype limitations |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branch, PR and review rules |
