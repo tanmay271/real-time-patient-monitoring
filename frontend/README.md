@@ -104,4 +104,4 @@ Open the returned CloudFront address and sign in with a demo user from the
 selected pool.
 Check that the overview and trends load, the browser sends bearer authentication
 to the dashboard API, and sign-out returns to the form. Use the CloudFront site
-for this check because the API's CORS configuration allows that origin.
+for this check because the API-07 CORS configuration allows that origin.
