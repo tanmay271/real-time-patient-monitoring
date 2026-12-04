@@ -268,6 +268,9 @@ two exact function log groups that may have been created outside the stack.
 The [INF-06 teardown record](../docs/evidence/INF-06-personal-stack.txt)
 shows a task stack deleted by `sam delete`, followed by a stack lookup that
 confirmed it was gone. That rehearsal used an empty frontend bucket.
+The [INF-08 teardown record](../docs/evidence/INF-08-teardown.txt) covers a
+task stack after a frontend build was published. CloudFormation confirmed
+deletion of all 22 stack-managed resources.
 
 ## Scoping approach (`INF-03`)
 
