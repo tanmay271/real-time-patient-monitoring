@@ -1,0 +1,42 @@
+TST-02 evidence: independent ingestion validation tests (valid 200, invalid 400)
+Register row: UNIT-02 in tests/test-plan.md
+Captured: 2026-12-03 (UTC)
+Tester: S-Muaz (not an author of ING-02)
+Code under test: src/ingest/handler.py and src/ingest/validation.py at main 7d7a4ae
+Python 3.13.17, DynamoDB mocked with moto; no AWS calls, synthetic data only
+
+$ pytest tests/unit/test_tst02_ingestion_validation.py -q
+89 passed in 68.11s (0:01:08)
+
+What the 89 cases cover, derived only from docs/api.md and
+docs/data-dictionary.md:
+- 200 for valid batches: the contract example, batch sizes 1/3/50, every
+  inclusive range limit, temperature 34.0/41.0, diastolic_bp at its maximum
+  120 with systolic_bp 121 (both the range limit and the
+  diastolic < systolic edge), the lowest systolic, each patient with its own
+  device, a base64-encoded body.
+- 400 INVALID_BATCH for: empty, non-JSON, truncated JSON, top-level
+  array/null/string, missing/null/object/string/empty readings, missing body,
+  51 readings, bad base64. Every one of these asserts the exact envelope:
+  only "error", and inside it only "code" and "message".
+- 200 with a rejected reading for: every out-of-range integer, wrong types
+  (string, fraction, boolean), temperature out of range or not exactly one
+  decimal, unknown/lowercase patient, device of another patient or badly
+  numbered, malformed reading_id, non-UTC or unparseable timestamp,
+  diastolic >= systolic, each missing field, nulls, an extra field,
+  non-object readings. Every single-item rejection asserts the error's index
+  (0), code (INVALID_READING), exact keys and "readings[0]" message prefix.
+- Mixed batches: good readings accepted, each bad one reported once at its
+  index with INVALID_READING; accepted + rejected + duplicate equals the
+  batch size.
+- Non-revealing errors: submitted values are never echoed; no stack traces,
+  library names, table names or file names in any response.
+
+Contract discrepancy for the owners of docs/api.md and docs/data-dictionary.md
+(reported here, not tested, and not changed, per CONTRIBUTING "stay in
+scope"): src/ingest/validation.py also rejects a reading whose timestamp is
+more than 5 minutes in the future or more than 7 days in the past. Neither
+contract document states this rule, so a timestamp that satisfies the
+documented format can be rejected. This suite asserts only documented rules;
+its fixture timestamps are generated at the current UTC time, which keeps them
+inside the implementation's window without asserting that window.
