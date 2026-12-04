@@ -1,3 +1,4 @@
+import { withIdToken } from "./auth.js";
 import { PATIENT_IDS } from "./patients.js";
 
 export const TREND_READING_LIMIT = 100;
@@ -5,7 +6,7 @@ export const TREND_READING_LIMIT = 100;
 export async function fetchPatientReadings(
   baseUrl,
   patientId,
-  { limit = TREND_READING_LIMIT, signal, fetchImpl = fetch } = {},
+  { limit = TREND_READING_LIMIT, signal, fetchImpl = fetch, getIdToken } = {},
 ) {
   if (!PATIENT_IDS.includes(patientId)) {
     throw new RangeError("Unknown patient ID");
@@ -16,7 +17,7 @@ export async function fetchPatientReadings(
 
   const response = await fetchImpl(
     `${baseUrl}/patients/${encodeURIComponent(patientId)}/readings?limit=${limit}`,
-    { method: "GET", cache: "no-store", signal },
+    await withIdToken({ method: "GET", cache: "no-store", signal }, getIdToken),
   );
 
   if (!response.ok) {

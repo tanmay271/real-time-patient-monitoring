@@ -5,7 +5,7 @@ import { fetchPatientReadings } from "../api/readings.js";
 import TrendChart from "../components/TrendChart.jsx";
 import { toTrendCharts } from "./detail.js";
 
-export default function PatientDetail({ apiBaseUrl }) {
+export default function PatientDetail({ apiBaseUrl, getIdToken }) {
   const [patientId, setPatientId] = useState(PATIENT_IDS[0]);
   const [response, setResponse] = useState(null);
   const [failedPatientId, setFailedPatientId] = useState(null);
@@ -14,14 +14,14 @@ export default function PatientDetail({ apiBaseUrl }) {
     setResponse(null);
     setFailedPatientId(null);
     return startPolling({
-      load: (signal) => fetchPatientReadings(apiBaseUrl, patientId, { signal }),
+      load: (signal) => fetchPatientReadings(apiBaseUrl, patientId, { signal, getIdToken }),
       onData: (readings) => {
         setResponse({ patientId, readings });
         setFailedPatientId(null);
       },
       onError: () => setFailedPatientId(patientId),
     });
-  }, [apiBaseUrl, patientId]);
+  }, [apiBaseUrl, patientId, getIdToken]);
 
   const readings = response?.patientId === patientId ? response.readings : null;
   const failed = failedPatientId === patientId;

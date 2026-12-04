@@ -137,8 +137,8 @@ with optional `reading_time` bounds. The function role grants
 
 If one of the three synthetic current-state records is missing or incomplete,
 the route returns `500 INTERNAL_ERROR` with the safe message `unexpected
-failure`; it does not return a partial list. Neither route has an authorizer
-until `AUT-03` adds the Cognito JWT authorizer.
+failure`; it does not return a partial list. Both routes require the Cognito
+JWT authorizer configured by `AUT-03`.
 
 ## CORS (`API-07`)
 
@@ -150,15 +150,14 @@ origin has no trailing slash.
 The rule allows the dashboard's `GET` and `PATCH` methods and the
 `authorization` and `content-type` request headers. The simulator calls
 `POST /readings` directly as a machine-to-machine route, so the browser's
-CORS rule does not apply. Route protection is handled separately. `AUT-04`
-will require IAM request signing for ingestion, and `AUT-03` will add the
-Cognito JWT authorizer for the dashboard routes. Localhost is excluded
+CORS rule does not apply. `AUT-04` requires IAM request signing for ingestion,
+and `AUT-03` attaches the Cognito JWT authorizer to the dashboard routes. Localhost is excluded
 because browser access is scoped to the hosted dashboard.
 
 API Gateway answers preflight `OPTIONS` requests without authentication. The
 API uses explicit routes, so there is no `$default` route to catch preflight.
-When `AUT-03` adds the JWT authorizer, keep `OPTIONS` and `$default` routes
-absent so API Gateway continues to handle preflight outside the authorizer.
+`AUT-03` uses route-level authorization, so API Gateway handles preflight
+outside the authorizer.
 
 ## CloudWatch log retention (`OPS-02`)
 
@@ -172,8 +171,23 @@ seven-day retention period. Because the log groups are stack-managed resources,
 `status` and `limit` query parameters. For alerts the API role's
 `dynamodb:Query` is scoped to the GSI2 index, not the whole `alerts` table.
 GSI2 is eventually consistent, so a poll right after a status change can briefly
-be stale. The route has no authorizer until `AUT-03`; browser access needs
-`API-07`.
+be stale. The route uses the Cognito JWT authorizer from `AUT-03`, and browser
+access uses the CORS configuration from `API-07`.
+
+## Dashboard route protection (`AUT-03`)
+
+`GET /patients`, `GET /patients/{patient_id}/readings`, `GET /alerts`, and
+`PATCH /alerts/{alert_id}` use the same JWT authorizer. It reads the bearer
+token from `Authorization`, with the stack's `CognitoIssuerUrl` as issuer
+and `CognitoUserPoolClientId` as audience. API Gateway passes the verified
+claims to the API Lambda. Alert acknowledgement uses the email claim and
+falls back to `sub`.
+
+Check a deployed stack with missing or invalid credentials and with a valid
+ID token from the matching client. Record rejection and success statuses with
+identifiers and tokens removed. Use an appropriate synthetic alert status for
+the `PATCH` check, since the Lambda also validates the transition. Gateway
+rejections follow the [API conventions](../docs/api.md#conventions).
 
 ## Ingestion route protection (`AUT-04`)
 

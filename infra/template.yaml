@@ -200,6 +200,13 @@ Resources:
       Name: !Sub patient-monitoring-${Env}-http-api
       Auth:
         EnableIamAuthorizer: true
+        Authorizers:
+          DashboardJwt:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPool}"
+              audience:
+                - !Ref UserPoolClient
       CorsConfiguration:
         AllowOrigins:
           - !Sub "https://${FrontendDistribution.DomainName}"
@@ -261,24 +268,32 @@ Resources:
             ApiId: !Ref HttpApi
             Method: GET
             Path: /patients
+            Auth:
+              Authorizer: DashboardJwt
         GetPatientReadings:
           Type: HttpApi
           Properties:
             ApiId: !Ref HttpApi
             Method: GET
             Path: /patients/{patient_id}/readings
+            Auth:
+              Authorizer: DashboardJwt
         GetAlerts:
           Type: HttpApi
           Properties:
             ApiId: !Ref HttpApi
             Method: GET
             Path: /alerts
+            Auth:
+              Authorizer: DashboardJwt
         PatchAlert:
           Type: HttpApi
           Properties:
             ApiId: !Ref HttpApi
             Method: PATCH
             Path: /alerts/{alert_id}
+            Auth:
+              Authorizer: DashboardJwt
 
   IngestLogGroup:
     Type: AWS::Logs::LogGroup

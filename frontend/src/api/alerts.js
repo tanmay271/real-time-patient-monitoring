@@ -1,12 +1,14 @@
+import { withIdToken } from "./auth.js";
+
 export const ACTIVE_STATUS = "active";
 
 export async function fetchAlerts(
   baseUrl,
-  { status = ACTIVE_STATUS, signal, fetchImpl = fetch } = {},
+  { status = ACTIVE_STATUS, signal, fetchImpl = fetch, getIdToken } = {},
 ) {
   const response = await fetchImpl(
     `${baseUrl}/alerts?status=${encodeURIComponent(status)}`,
-    { method: "GET", cache: "no-store", signal },
+    await withIdToken({ method: "GET", cache: "no-store", signal }, getIdToken),
   );
 
   if (!response.ok) {

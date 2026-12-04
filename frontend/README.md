@@ -49,10 +49,9 @@ that match the UTC wire format are shown as received with a trailing `Z`. The
 panel displays “Waiting for alert data.” until the first successful response and
 “No active alerts.” when a successful response contains no active records. If
 active records arrive and none has a usable ID, the panel displays “The panel
-could not display the active alert records it received.” AUT-03 will require a
-Cognito JWT for `GET /alerts`, and AUT-06 will add the token to browser requests.
-Between those changes, requests will fail and the panel will stay in the waiting
-state on page load.
+could not display the active alert records it received.” The dashboard sends
+the signed-in user's ID token when it requests the overview, readings, or
+alerts from the API.
 
 The API's CORS configuration allows only the CloudFront distribution origin.
 Because localhost is outside that rule, setting the invoke URL on a local page
