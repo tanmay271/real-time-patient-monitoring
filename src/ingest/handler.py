@@ -4,6 +4,7 @@ import json
 import os
 import base64
 import binascii
+import time
 
 from ingest import validation, writer
 
@@ -16,12 +17,35 @@ def table_names():
     }
 
 
+ROUTE = "POST /readings"
+
+
+def _request_id(event, context):
+    """Lambda request ID, falling back to the gateway's (same as the API Lambda)."""
+    request_id = getattr(context, "aws_request_id", None) if context is not None else None
+    if request_id:
+        return request_id
+    request_context = event.get("requestContext") if isinstance(event, dict) else None
+    if isinstance(request_context, dict):
+        return request_context.get("requestId")
+    return None
+
+
 def lambda_handler(event, context):
     """Validate an ingestion batch and persist each valid reading.
 
-    Response counts and the structured log line are finalised in ING-06;
-    duplicate stays 0 until ING-04.
+    A reading whose write reports a duplicate (ING-04) counts toward
+    "duplicate", not "accepted", so accepted + rejected + duplicate equals the
+    number submitted. Exactly one structured JSON log line is printed per
+    request (docs/architecture.md 2.5 and 13): request ID, route, status code,
+    the counts tallied so far (0/0/0 on a 400), duration, and on a 500 the
+    exception class name only. Never a patient value, ID, timestamp, the body
+    or an exception message.
     """
+    started = time.perf_counter()
+    status_code = 500
+    error_type = None
+    accepted = rejected = duplicates = 0
     try:
         body_text = event.get("body")
         if event.get("isBase64Encoded"):
@@ -31,9 +55,8 @@ def lambda_handler(event, context):
                 raise validation.BatchError("request body must be valid base64-encoded UTF-8") from None
 
         valid_readings, errors = validation.validate_batch(body_text)
+        rejected = len(errors)
         tables = table_names()
-        accepted = 0
-        duplicates = 0
         invalid_indices = {error["index"] for error in errors}
         valid_indices = (
             index for index in range(len(valid_readings) + len(errors))
@@ -51,9 +74,11 @@ def lambda_handler(event, context):
                     "code": "READING_TIME_CONFLICT",
                     "message": "a reading already exists for this patient and timestamp",
                 })
+                rejected += 1
+        errors.sort(key=lambda error: error["index"])
         response = {
             "accepted": accepted,
-            "rejected": len(errors),
+            "rejected": rejected,
             "duplicate": duplicates,
             "errors": errors,
         }
@@ -62,12 +87,22 @@ def lambda_handler(event, context):
         response = {"error": {"code": "INVALID_BATCH", "message": exc.message}}
         status_code = 400
     except Exception as exc:
-        # ING-06 owns the per-request log line. This is only so an otherwise
-        # unexplained 500 leaves something to search for: the exception type
-        # alone, never its message, the body, a patient id or a vital sign.
-        print(json.dumps({"error_type": type(exc).__name__}, separators=(",", ":")))
+        error_type = type(exc).__name__
         response = {"error": {"code": "INTERNAL_ERROR", "message": "unexpected failure"}}
         status_code = 500
+    finally:
+        record = {
+            "request_id": _request_id(event, context),
+            "route": ROUTE,
+            "status_code": status_code,
+            "accepted": accepted,
+            "rejected": rejected,
+            "duplicate": duplicates,
+            "duration_ms": max(0, int((time.perf_counter() - started) * 1000)),
+        }
+        if error_type is not None:
+            record["error_type"] = error_type
+        print(json.dumps(record, separators=(",", ":")))
 
     return {
         "statusCode": status_code,
