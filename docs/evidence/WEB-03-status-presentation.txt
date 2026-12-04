@@ -1,0 +1,14 @@
+WEB-03 alert severity presentation - local verification, 2026-12-03
+
+1. Built the production frontend with Vite 6.4.6 on Node 24.13.0. The
+   frontend job in CI is configured to build with Node 20.
+2. Loaded the production bundle in headless Edge with a grayscale filter.
+   The dashboard's API calls were intercepted with synthetic responses. A
+   warning-first response displayed Critical (diamond) above Warning (triangle).
+3. Rendered the alert component against both severities, an unexpected
+   severity, and a missing severity. The check failed before the change and
+   passed after it. The icons are hidden from assistive technology and the
+   text labels remain in each table cell. Unexpected and missing values keep
+   their existing text and placeholder behavior.
+4. Repeated the grayscale check with the alert panel and patient overview
+   together. Both displayed the visible labels and distinct icons.

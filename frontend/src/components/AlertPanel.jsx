@@ -1,3 +1,5 @@
+import StatusLabel from "./StatusLabel.jsx";
+
 export default function AlertPanel({ rows, loaded, unusable = 0 }) {
   return (
     <section aria-label="Active alerts">
@@ -24,7 +26,7 @@ export default function AlertPanel({ rows, loaded, unusable = 0 }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.alert_id}>
-                <td>{row.severity}</td>
+                <td><StatusLabel status={row.severity} /></td>
                 <td>{row.patient_id}</td>
                 <td>{row.rule}</td>
                 <td>{row.created_at}</td>
