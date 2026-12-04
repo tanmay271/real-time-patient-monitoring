@@ -4,7 +4,6 @@ import random
 import time
 import uuid
 from datetime import UTC, datetime
-from typing import Literal
 
 PATIENT_IDS = ["P001", "P002", "P003"]
 
@@ -75,97 +74,47 @@ def generate_batch() -> dict:
     return {"readings": [generate_reading(patient_id) for patient_id in PATIENT_IDS]}
 
 
-def run_normal_scenario(
-    iterations: int, interval: float, randomize_interval: bool = False
-) -> list[dict[str, list]]:
-    readings = []
-
-    for i in range(iterations):
-        batch = generate_batch()
-        print(json.dumps(batch))
-        readings.append(batch)
-
-        if randomize_interval and i < iterations - 1:
-            time.sleep(random.uniform(interval * 0.5, interval * 1.5))
-        elif i < iterations - 1:
-            time.sleep(interval)
-
-    return readings
-
-
-def run_scenario(
-    iterations: int,
-    interval: float,
-    field: Literal["spo2", "heart_rate", "temperature_c"],
-    critical_threshold: float,
-    patient: str = "P002",
-    randomize_interval: bool = False,
-) -> list[dict[str, list]]:
-    readings = []
-
-    baseline = BASELINES[patient][field]
-
-    for i in range(iterations):
-        batch = {"readings": []}
-
-        for patient_id in PATIENT_IDS:
-            if patient_id == patient:
-                reading = generate_reading(patient_id)
-                # The trajectory stays between the baseline and the threshold.
-                value = baseline + (critical_threshold - baseline) * (i + 1) / iterations
-                reading[field] = round(value, 1) if field == "temperature_c" else round(value)
-
-                batch["readings"].append(reading)
-            else:
-                batch["readings"].append(generate_reading(patient_id))
-
-        readings.append(batch)
-        print(json.dumps(batch))
-
-        if randomize_interval and i < iterations - 1:
-            time.sleep(random.uniform(interval * 0.5, interval * 1.5))
-        elif i < iterations - 1:
-            time.sleep(interval)
-
-    return readings
+# Scenario thresholds are educational project settings, not clinical guidance.
+SCENARIO_TARGETS = {
+    "falling_oxygen": ("spo2", 89),
+    "high_heart_rate": ("heart_rate", 130),
+    "fever": ("temperature_c", 39.0),
+}
 
 
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--scenario",
-        choices=["normal", "falling_oxygen", "high_heart_rate", "fever"],
+        choices=["normal", *SCENARIO_TARGETS],
         default="normal",
     )
     parser.add_argument("--iterations", type=int, default=1)
     parser.add_argument("--interval", type=float, default=5.0)
+    parser.add_argument("--api-url")
+    parser.add_argument("--profile")
     args = parser.parse_args(argv)
 
-    # Scenario thresholds are educational project settings, not clinical guidance.
-    match args.scenario:
-        case "normal":
-            run_normal_scenario(args.iterations, args.interval)
-        case "falling_oxygen":
-            run_scenario(
-                iterations=args.iterations,
-                interval=args.interval,
-                field="spo2",
-                critical_threshold=89,
+    target = SCENARIO_TARGETS.get(args.scenario)
+    for iteration in range(args.iterations):
+        batch = generate_batch()
+        if target:
+            field, threshold = target
+            reading = next(row for row in batch["readings"] if row["patient_id"] == "P002")
+            baseline = BASELINES["P002"][field]
+            value = baseline + (threshold - baseline) * (iteration + 1) / args.iterations
+            reading[field] = round(value, 1) if field == "temperature_c" else round(value)
+
+        if args.api_url:
+            import sender
+
+            sender.send_batch(
+                args.api_url, batch, iteration + 1, profile=args.profile
             )
-        case "high_heart_rate":
-            run_scenario(
-                iterations=args.iterations,
-                interval=args.interval,
-                field="heart_rate",
-                critical_threshold=130,
-            )
-        case "fever":
-            run_scenario(
-                iterations=args.iterations,
-                interval=args.interval,
-                field="temperature_c",
-                critical_threshold=39.0,
-            )
+        else:
+            print(json.dumps(batch))
+        if iteration < args.iterations - 1:
+            time.sleep(args.interval)
 
 
 if __name__ == "__main__":
