@@ -77,15 +77,17 @@ flowchart TB
     ApiFunction -- "logs" --> ApiLogGroup
 ```
 
-Today the dashboard runs locally with `npm run dev` and calls the deployed
-API. Serving it from CloudFront is the planned `WEB-09` step.
+Today the dashboard runs locally with `npm run dev`. A local page can use
+fixture responses for layout checks because the deployed API permits
+cross-origin reads from the stack's CloudFront origin only. Serving the
+dashboard from that origin is the planned `WEB-09` step.
 
 ## What each part does
 
 | Part | In plain language |
 |---|---|
 | **Simulator** | A Python program that pretends to be three bedside devices. Every few seconds it sends one batch with a reading for each patient. Scenarios such as `falling_oxygen` make one vital sign drift so alerts can be demonstrated. |
-| **`HttpApi`** | The single front door. It sends `POST /readings` to the ingest function and the four dashboard routes to the API function. It rejects a `POST /readings` that is not signed with AWS credentials (SigV4) before any code runs. CORS lets only this stack's CloudFront address call it from a browser. |
+| **`HttpApi`** | The single front door. It sends `POST /readings` to the ingest function and the four dashboard routes to the API function. It rejects a `POST /readings` that is not signed with AWS credentials (SigV4) before any code runs. CORS permits cross-origin reads only from this stack's CloudFront origin. |
 | **`IngestFunction`** | Checks each incoming reading against the data dictionary and reports which were rejected and why, without echoing patient values. Storing the good readings is `[planned: ING-03]`. |
 | **`ApiFunction`** | Answers the dashboard: the current state of all patients, a patient's reading history, the alert list, and acknowledging or resolving an alert. |
 | **`IngestRole`, `ApiRole`** | The execution roles each function runs as. `IngestRole` allows logging, `PutItem` on readings and `UpdateItem` on patients. `ApiRole` allows logging, `Scan` on patients, `Query` on readings and on the alerts `GSI2` index, and `GetItem`/`UpdateItem` on alerts. Neither can touch another contributor's tables. |
@@ -145,8 +147,11 @@ In plain language:
    counted, but not stored. Later steps add duplicate detection
    `[planned: ING-04]`, protection against an older reading overwriting a newer
    one `[planned: ING-05]`, and alert rules `[planned: ALR-02…ALR-04]`.
-7. For a valid batch the reply is `200` with counts, and
+7. For a valid batch the reply is `200` after successful processing, with counts
+   that satisfy
    `accepted + rejected + duplicate` equals the number of readings sent.
+   If the function encounters an unexpected failure, it returns
+   `500 INTERNAL_ERROR`.
 
 ### 2. The dashboard shows patients and alerts
 
