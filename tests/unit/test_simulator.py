@@ -12,7 +12,7 @@ import json
 import re
 import subprocess
 import sys
-from datetime import UTC, timezone
+from datetime import UTC
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -172,23 +172,49 @@ def test_cli_emits_two_batches_of_three_patients():
         assert {r["patient_id"] for r in batch["readings"]} == PATIENT_IDS
 
 
-def test_cli_accepts_necessary_scenarios():
-    scenarios = ["normal", "falling_oxygen", "high_heart_rate", "fever"]
-    for s in scenarios:
+def test_cli_scenarios_reach_critical_without_overshooting():
+    scenarios = [
+        ("falling_oxygen", "spo2", 50, 100, 89, True),
+        ("high_heart_rate", "heart_rate", 30, 220, 130, False),
+        ("fever", "temperature_c", 34.0, 41.0, 39.0, False),
+    ]
+    for scenario, field, lower, upper, threshold, falls in scenarios:
         result = subprocess.run(
             [
                 sys.executable,
                 str(SIMULATOR_PATH),
                 "--scenario",
-                s,
+                scenario,
                 "--iterations",
-                "1",
+                "100",
+                "--interval",
+                "0",
             ],
             capture_output=True,
             text=True,
             timeout=30,
         )
         assert result.returncode == 0
+        batches = [json.loads(line)["readings"] for line in result.stdout.splitlines()]
+        assert len(batches) == 100
+        assert all({row["patient_id"] for row in batch} == PATIENT_IDS for batch in batches)
+        values = [next(row[field] for row in batch if row["patient_id"] == "P002") for batch in batches]
+        assert all(lower <= value <= upper for value in values)
+        assert values == sorted(values, reverse=falls)
+        assert values[0] != threshold
+        assert values[-1] == threshold
+        if field != "temperature_c":
+            assert all(type(value) is int for value in values)
+
+
+def test_cli_rejects_unknown_scenario():
+    result = subprocess.run(
+        [sys.executable, str(SIMULATOR_PATH), "--scenario", "unknown"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode != 0
 
 
 def test_no_aws_sdk_or_network_imports():

@@ -3,7 +3,7 @@ import json
 import random
 import time
 import uuid
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 PATIENT_IDS = ["P001", "P002", "P003"]
@@ -93,35 +93,6 @@ def run_normal_scenario(
     return readings
 
 
-def values_to_critical_threshold(
-    start: float, end: float, iterations: int
-) -> list[int | float]:
-    total = start - end if start > end else end - start
-
-    if isinstance(start, float) or isinstance(end, float):
-        total += round(number=random.uniform(0, end - 34.0 if start > end else 41.0 - end), ndigits=1)
-
-        cuts = sorted([round(number=random.uniform(0, total), ndigits=1) for _ in range(iterations - 1)])
-        points = [0, *cuts, total]
-
-        return [
-            -(points[i + 1] - points[i]) if start > end else points[i + 1] - points[i]
-            for i in range(iterations)
-        ]
-    elif isinstance(start, int) and isinstance(end, int):
-        total = int(total) + iterations
-        cuts = sorted(random.sample(range(1, total), iterations - 1))
-
-        points = [0, *cuts, total]
-
-        return [
-            -(points[i + 1] - points[i] - random.choice([0, 1]))
-            if start > end
-            else points[i + 1] - points[i] - random.choice([0, 1])
-            for i in range(iterations)
-        ]
-
-
 def run_scenario(
     iterations: int,
     interval: float,
@@ -132,10 +103,7 @@ def run_scenario(
 ) -> list[dict[str, list]]:
     readings = []
 
-    shift_vals = values_to_critical_threshold(
-        BASELINES[patient][field], critical_threshold, iterations
-    )
-    prev_field_val = BASELINES[patient][field]
+    baseline = BASELINES[patient][field]
 
     for i in range(iterations):
         batch = {"readings": []}
@@ -143,15 +111,16 @@ def run_scenario(
         for patient_id in PATIENT_IDS:
             if patient_id == patient:
                 reading = generate_reading(patient_id)
-                reading[field] = round(number=prev_field_val + shift_vals[i], ndigits=1)
-                prev_field_val = reading[field]
+                # The trajectory stays between the baseline and the threshold.
+                value = baseline + (critical_threshold - baseline) * (i + 1) / iterations
+                reading[field] = round(value, 1) if field == "temperature_c" else round(value)
 
                 batch["readings"].append(reading)
             else:
                 batch["readings"].append(generate_reading(patient_id))
 
         readings.append(batch)
-        print(json.dumps(batch, indent=2))
+        print(json.dumps(batch))
 
         if randomize_interval and i < iterations - 1:
             time.sleep(random.uniform(interval * 0.5, interval * 1.5))
@@ -172,6 +141,7 @@ def main(argv=None) -> None:
     parser.add_argument("--interval", type=float, default=5.0)
     args = parser.parse_args(argv)
 
+    # Scenario thresholds are educational project settings, not clinical guidance.
     match args.scenario:
         case "normal":
             run_normal_scenario(args.iterations, args.interval)
