@@ -456,6 +456,27 @@ def test_unexpected_items_are_ignored():
     assert result[1]["status"] == "normal"
 
 
+def test_overview_uses_the_api_connection_state_and_utc_reading_time():
+    result = cards([
+        patient("P001", connection_state="connected"),
+        patient("P002", connection_state="delayed"),
+        patient("P003", connection_state="disconnected"),
+    ])
+    assert [card["connection_state"] for card in result] == [
+        "Connected", "Delayed", "Disconnected",
+    ]
+    assert all(card["latest_reading_at"] == "2026-11-17T14:22:03Z" for card in result)
+
+
+@pytest.mark.parametrize("timestamp", [
+    None, "2026-02-30T14:22:03Z", "2026-11-17T14:22:03+01:00",
+])
+def test_invalid_device_state_or_reading_time_uses_the_missing_fallback(timestamp):
+    result = cards([patient("P001", connection_state="unknown", latest_reading_at=timestamp)])
+    assert result[0]["connection_state"] == MISSING
+    assert result[0]["latest_reading_at"] is None
+
+
 # --- Wiring ---
 
 
