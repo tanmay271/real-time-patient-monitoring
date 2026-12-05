@@ -1,11 +1,13 @@
 import argparse
 import json
 import random
+import sys
 import time
 import uuid
 from datetime import UTC, datetime
 
 PATIENT_IDS = ["P001", "P002", "P003"]
+DEVICE_IDS = [f"DEV-{patient_id}-01" for patient_id in PATIENT_IDS]
 
 BASELINES = {
     "P001": {
@@ -74,6 +76,18 @@ def generate_batch() -> dict:
     return {"readings": [generate_reading(patient_id) for patient_id in PATIENT_IDS]}
 
 
+def without_device(batch: dict, device_id: str) -> dict:
+    """Return the batch minus one device's reading, as if that device stopped."""
+    return {"readings": [row for row in batch["readings"] if row["device_id"] != device_id]}
+
+
+def _non_negative_int(text: str) -> int:
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return value
+
+
 # Scenario thresholds are educational project settings, not clinical guidance.
 SCENARIO_TARGETS = {
     "falling_oxygen": ("spo2", 89),
@@ -93,7 +107,21 @@ def main(argv=None) -> None:
     parser.add_argument("--interval", type=float, default=5.0)
     parser.add_argument("--api-url")
     parser.add_argument("--profile")
+    parser.add_argument(
+        "--pause-device",
+        choices=DEVICE_IDS,
+        help="stop sending this device's readings; the other devices continue",
+    )
+    parser.add_argument(
+        "--pause-after",
+        type=_non_negative_int,
+        default=None,
+        help="batches sent with every device before --pause-device stops (default 0)",
+    )
     args = parser.parse_args(argv)
+    if args.pause_after is not None and not args.pause_device:
+        parser.error("--pause-after needs --pause-device")
+    pause_after = args.pause_after or 0
 
     target = SCENARIO_TARGETS.get(args.scenario)
     for iteration in range(args.iterations):
@@ -104,6 +132,15 @@ def main(argv=None) -> None:
             baseline = BASELINES["P002"][field]
             value = baseline + (threshold - baseline) * (iteration + 1) / args.iterations
             reading[field] = round(value, 1) if field == "temperature_c" else round(value)
+
+        if args.pause_device and iteration >= pause_after:
+            if iteration == pause_after:
+                print(
+                    f"{args.pause_device} paused from batch {iteration + 1}; "
+                    "the other devices continue.",
+                    file=sys.stderr,
+                )
+            batch = without_device(batch, args.pause_device)
 
         if args.api_url:
             import sender
