@@ -15,7 +15,9 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
+import boto3
 import pytest
+from moto import mock_aws
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_PATH = REPO_ROOT / "src"
@@ -55,16 +57,43 @@ def make_reading(index=0, patient="P001", **overrides):
 
 @pytest.fixture
 def modules(monkeypatch):
+    # ING-03: the handler now writes valid readings, so these tests run against
+    # moto tables with fake credentials; nothing can reach real AWS.
     monkeypatch.syspath_prepend(str(SRC_PATH))
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.setenv("AWS_SESSION_TOKEN", "testing")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
     monkeypatch.setenv("PATIENTS_TABLE", "secret-patients-table")
     monkeypatch.setenv("READINGS_TABLE", "secret-readings-table")
-    names = ("ingest.handler", "ingest.validation", "ingest")
+    names = ("ingest.handler", "ingest.validation", "ingest.writer", "ingest")
     for name in names:
         sys.modules.pop(name, None)
-    handler = importlib.import_module("ingest.handler")
-    validation = importlib.import_module("ingest.validation")
-    yield handler, validation
+    with mock_aws():
+        db = boto3.resource("dynamodb", region_name="us-east-1")
+        db.create_table(
+            TableName="secret-patients-table",
+            BillingMode="PAY_PER_REQUEST",
+            KeySchema=[{"AttributeName": "patient_id", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "patient_id", "AttributeType": "S"}],
+        )
+        db.create_table(
+            TableName="secret-readings-table",
+            BillingMode="PAY_PER_REQUEST",
+            KeySchema=[
+                {"AttributeName": "patient_id", "KeyType": "HASH"},
+                {"AttributeName": "reading_time", "KeyType": "RANGE"},
+            ],
+            AttributeDefinitions=[
+                {"AttributeName": "patient_id", "AttributeType": "S"},
+                {"AttributeName": "reading_time", "AttributeType": "S"},
+            ],
+        )
+        handler = importlib.import_module("ingest.handler")
+        validation = importlib.import_module("ingest.validation")
+        yield handler, validation
     for name in names:
         sys.modules.pop(name, None)
 
@@ -112,13 +141,14 @@ def test_valid_batches_return_200_with_counts(modules, size):
 
 
 def test_simulator_output_is_valid(modules):
+    _, validation = modules
     sys.path.insert(0, str(REPO_ROOT / "simulator"))
     try:
         simulator = importlib.import_module("simulator")
         for _ in range(30):
             readings = [simulator.generate_reading(p) for p in ("P001", "P002", "P003")]
-            body = ok_body(call(modules, batch(*readings)))
-            assert body["rejected"] == 0, body
+            valid, errors = validation.validate_batch(json.dumps(batch(*readings)))
+            assert len(valid) == 3 and errors == []
     finally:
         sys.path.remove(str(REPO_ROOT / "simulator"))
         sys.modules.pop("simulator", None)
@@ -191,8 +221,9 @@ def rejected_one(modules, reading):
 
 
 def accepted_one(modules, reading):
-    body = ok_body(call(modules, batch(reading)))
-    assert body["accepted"] == 1 and body["rejected"] == 0, body
+    _, validation = modules
+    valid, errors = validation.validate_batch(json.dumps(batch(reading)))
+    assert len(valid) == 1 and errors == []
 
 
 INT_RANGES = {
@@ -484,10 +515,19 @@ def test_validation_module_is_pure():
     assert not imported & {"boto3", "botocore", "requests", "urllib", "socket"}
 
 
-def test_handler_does_not_touch_dynamodb(modules):
-    handler, _ = modules
-    assert not hasattr(handler, "boto3")
-    assert ok_body(call(modules, batch(make_reading())))["accepted"] == 1
+def test_handler_writes_valid_readings_to_dynamodb(modules):
+    # Was test_handler_does_not_touch_dynamodb (ING-02); persistence arrived in ING-03.
+    reading = make_reading()
+    assert ok_body(call(modules, batch(reading)))["accepted"] == 1
+    db = boto3.resource("dynamodb", region_name="us-east-1")
+    from boto3.dynamodb.conditions import Key
+    items = db.Table("secret-readings-table").query(
+        KeyConditionExpression=Key("patient_id").eq("P001")
+    )["Items"]
+    assert [i["reading_id"] for i in items] == [reading["reading_id"]]
+    assert db.Table("secret-patients-table").get_item(
+        Key={"patient_id": "P001"}
+    )["Item"]["latest_reading_id"] == reading["reading_id"]
 
 
 # ------------------------------------------- parser limits stay item/batch-level

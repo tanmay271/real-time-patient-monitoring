@@ -54,6 +54,10 @@ The wire field `timestamp` maps to this table's `reading_time` sort key. They co
 
 The sort key has only second resolution. Therefore, two distinct readings for the same patient in the same second would collide at the key. This limitation is inherited from `docs/architecture.md` §2.3, not a new design in this document. The simulator cadence mitigates it by emitting at most one reading per patient per batch/interval; this document assumes the simulator keeps per-patient reading intervals at one second or more. If that assumption changes, the key design here would need another look.
 
+The ingest writer protects this key with a conditional put. A second, distinct reading at the same patient and second is rejected as `READING_TIME_CONFLICT` in the per-reading errors; it never overwrites the stored item or current state. Accepted readings remain in history. Clients that need more than one reading per patient per second require a new key design before sending them.
+
+The history put and a newer current-state update are one DynamoDB transaction. If either write fails, neither is committed. An older reading is stored with a conditional put alone and leaves current state unchanged. An exact retry at the same key and `reading_id` is counted as a duplicate; a different ID is a conflict.
+
 The `ConditionExpression attribute_not_exists(reading_id)` condition is evaluated only against the item at the specific `(patient_id, reading_time)` key. It therefore provides `reading_id` uniqueness at that key, not `reading_id` uniqueness across the table. This scope is inherited from the design in `docs/architecture.md` §2.5, rather than being a new decision here, and is sufficient for the exact retry case described there: the same reading, with the same `reading_id`, retried with the same `patient_id` and `reading_time`.
 
 | Attribute | DynamoDB type | Meaning |

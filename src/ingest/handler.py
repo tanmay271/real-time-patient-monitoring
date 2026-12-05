@@ -5,7 +5,7 @@ import os
 import base64
 import binascii
 
-from ingest import validation
+from ingest import validation, writer
 
 
 def table_names():
@@ -17,9 +17,10 @@ def table_names():
 
 
 def lambda_handler(event, context):
-    """Validate an ingestion batch; readings are not persisted until ING-03.
+    """Validate an ingestion batch and persist each valid reading.
 
-    Request counts and the structured log line are added with ING-06.
+    Response counts and the structured log line are finalised in ING-06;
+    duplicate stays 0 until ING-04.
     """
     try:
         body_text = event.get("body")
@@ -30,10 +31,30 @@ def lambda_handler(event, context):
                 raise validation.BatchError("request body must be valid base64-encoded UTF-8") from None
 
         valid_readings, errors = validation.validate_batch(body_text)
+        tables = table_names()
+        accepted = 0
+        duplicates = 0
+        invalid_indices = {error["index"] for error in errors}
+        valid_indices = (
+            index for index in range(len(valid_readings) + len(errors))
+            if index not in invalid_indices
+        )
+        for index, reading in zip(valid_indices, valid_readings):
+            try:
+                if writer.write_reading(tables, reading):
+                    accepted += 1
+                else:
+                    duplicates += 1
+            except writer.ReadingCollision:
+                errors.append({
+                    "index": index,
+                    "code": "READING_TIME_CONFLICT",
+                    "message": "a reading already exists for this patient and timestamp",
+                })
         response = {
-            "accepted": len(valid_readings),
+            "accepted": accepted,
             "rejected": len(errors),
-            "duplicate": 0,
+            "duplicate": duplicates,
             "errors": errors,
         }
         status_code = 200
