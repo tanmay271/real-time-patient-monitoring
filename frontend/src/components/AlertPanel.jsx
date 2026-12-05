@@ -3,7 +3,7 @@ import StatusLabel from "./StatusLabel.jsx";
 export default function AlertPanel({ rows, loaded, failed = false, unusable = 0, acknowledged = false, renderAction }) {
   const title = acknowledged ? "Acknowledged alerts" : "Active alerts";
   return (
-    <section aria-label={title}>
+    <section aria-label={title} className="alert-panel">
       <h2>{title}</h2>
       {failed && (
         <p role="status">

@@ -8,9 +8,8 @@ import ActiveAlerts from "./pages/ActiveAlerts.jsx";
 import PatientDetail from "./pages/PatientDetail.jsx";
 import PatientOverview from "./pages/PatientOverview.jsx";
 
-export default function App() {
+export default function App({ apiBaseUrl = getApiBaseUrl() }) {
   const { status, email, getIdToken, signOut } = useAuth();
-  const apiBaseUrl = getApiBaseUrl();
 
   return (
     <main>
@@ -20,21 +19,25 @@ export default function App() {
       {status === AUTH_STATUS.SIGNED_OUT && <LoginForm />}
       {status === AUTH_STATUS.SIGNED_IN && (
         <>
-          {email ? (
-            <p>Signed in as <strong>{email}</strong></p>
-          ) : (
-            <p>Signed in</p>
-          )}
-          <SignOutButton />
+          <div className="session-bar">
+            {email ? (
+              <p>Signed in as <strong>{email}</strong></p>
+            ) : (
+              <p>Signed in</p>
+            )}
+            <SignOutButton />
+          </div>
           {apiBaseUrl ? (
             <>
+              {/* WEB-10: patients and active alerts first, so both fit the
+                  first screen at presentation resolution; trends follow. */}
               <PatientOverview
                 apiBaseUrl={apiBaseUrl}
                 getIdToken={getIdToken}
                 onUnauthorized={signOut}
               />
-              <PatientDetail apiBaseUrl={apiBaseUrl} getIdToken={getIdToken} />
               <ActiveAlerts apiBaseUrl={apiBaseUrl} getIdToken={getIdToken} />
+              <PatientDetail apiBaseUrl={apiBaseUrl} getIdToken={getIdToken} />
             </>
           ) : (
             <p>API base URL is not configured.</p>

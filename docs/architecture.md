@@ -572,13 +572,13 @@ Format: `ID · title · depends on` followed by the definition of done.
 | WEB-07 | Acknowledge and resolve controls with success/failure feedback | WEB-06, API-06 |
 | WEB-08 | Device connection state display with last-reading time | WEB-02, API-03 |
 | WEB-09 | Production build deployed to S3/CloudFront | WEB-02, INF-05 |
-| WEB-10 | Layout verified at presentation laptop and projector resolution | WEB-05, WEB-06 |
+| WEB-10 | Responsive layout verified in browser at presentation viewport sizes | WEB-05, WEB-06 |
 
 - **WEB-01** — Starts as soon as `API-01` merges. Node version and commands documented. `.env` gitignored.
 - **WEB-02** — All three patients visible; values refresh without a page reload.
 - **WEB-03** — Warning and critical states remain distinguishable in greyscale and to a colour-blind viewer.
 - **WEB-05** — A falling-oxygen run is visibly a downward trend, not just a changed number. This is the chart the live demo depends on.
-- **WEB-10** — Checked on the actual presentation hardware, because a projector is not a laptop screen.
+- **WEB-10** — Verify the signed-in dashboard layout with synthetic data at presentation viewport sizes in a browser. Record card, alert and chart visibility, text wrapping and horizontal scrolling. The production build and layout checks are the merge gate; the actual laptop/projector check belongs to `TST-11` rehearsal.
 
 ### OPS — Operations and cost
 
@@ -608,13 +608,13 @@ Format: `ID · title · depends on` followed by the definition of done.
 | TST-08 | **SC-2** detection rate across an injected scenario set | ALR-02, SIM-02 |
 | TST-09 | **SC-3** alert creation delay measurement | ALR-04 |
 | TST-10 | **SC-4** load test with documented stop conditions | ING-06 |
-| TST-11 | Full demo rehearsal, twice, different presenters | WEB-09, AUT-06, ALR-05 |
+| TST-11 | Full demo rehearsal, twice, different presenters, actual projector check | WEB-09, AUT-06, ALR-05 |
 
 - **TST-01** — Every test records prerequisites, action, expected, actual, date, tester and an evidence link. Each test is assigned to someone who did not write the feature, which pairs naturally with rotating review.
 - **TST-03** — Sending the same `reading_id` twice produces one stored reading, one duplicate count and no second alert. Reverse-timestamp order leaves history complete and current state unregressed.
 - **TST-07 / TST-08 / TST-09** — Each produces raw timestamps or counts plus the calculation, not a summary figure. Measured on an isolated stack so no other member's simulator contaminates the result.
 - **TST-10** — Define the unit before measuring: 100 *readings* per second, batched three per request, is ~34 requests/s. Record accepted requests, errors and latency. Stop immediately if AWS throttles or cost moves unexpectedly; check the account's Lambda concurrency quota before running.
-- **TST-11** — Full run in five minutes or less. At least two members can execute it unassisted. Run once on a fresh browser session with a different presenter.
+- **TST-11** — Full run in five minutes or less. At least two members can execute it unassisted. Run once on a fresh browser session with a different presenter. Before the presentation, check the deployed dashboard on the actual presentation laptop connected to the projector; record the resolution, date, checker, alert readability and falling-oxygen trend visibility. This rehearsal does not gate the `WEB-10` code merge.
 
 ### DOC — Documentation and delivery
 
