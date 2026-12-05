@@ -83,37 +83,52 @@ def write_reading(tables, reading):
     resource is created per call so tests control region and credentials.
 
     The table key has second resolution. Reject a key collision rather than
-    overwriting an earlier reading. ING-04 distinguishes an exact retry from a
-    different reading at the same key.
+    overwriting an earlier reading. The history write and current-state update
+    are atomic, so a failed update cannot leave a half-written reading. A late
+    reading is written to history alone, without moving current state backward.
     """
     db = boto3.resource("dynamodb")
 
-    try:
-        db.Table(tables["readings"]).put_item(
-            Item=build_reading_item(reading),
-            ConditionExpression=(
-                "attribute_not_exists(patient_id) AND attribute_not_exists(reading_id)"
-            ),
-        )
-    except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
-            raise
-        raise ReadingCollision from None
-
+    put = {
+        "TableName": tables["readings"],
+        "Item": build_reading_item(reading),
+        "ConditionExpression": (
+            "attribute_not_exists(patient_id) AND attribute_not_exists(reading_id)"
+        ),
+    }
     expression, values = build_patient_update(reading)
-    # UpdateItem upserts: for a patient with no item yet this creates one
-    # without status or the consecutive counters, which the ALR tasks own. The
-    # seed data pre-creates all three patients, so this is only an edge case.
+    update = {
+        "TableName": tables["patients"],
+        "Key": {"patient_id": reading["patient_id"]},
+        "UpdateExpression": expression,
+        "ConditionExpression": (
+            "attribute_not_exists(latest_reading_at) OR "
+            "latest_reading_at < :latest_reading_at"
+        ),
+        "ExpressionAttributeValues": values,
+    }
     try:
-        db.Table(tables["patients"]).update_item(
-            Key={"patient_id": reading["patient_id"]},
-            UpdateExpression=expression,
-            ConditionExpression=(
-                "attribute_not_exists(latest_reading_at) OR "
-                "latest_reading_at < :latest_reading_at"
-            ),
-            ExpressionAttributeValues=values,
+        db.meta.client.transact_write_items(
+            TransactItems=[{"Put": put}, {"Update": update}]
         )
     except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+        if exc.response.get("Error", {}).get("Code") != "TransactionCanceledException":
             raise
+        reasons = exc.response.get("CancellationReasons", [])
+        if len(reasons) != 2 or any(
+            reason.get("Code") not in ("None", "ConditionalCheckFailed")
+            for reason in reasons
+        ):
+            raise
+        if reasons[0].get("Code") == "ConditionalCheckFailed":
+            raise ReadingCollision from None
+        if reasons[1].get("Code") != "ConditionalCheckFailed":
+            raise
+        try:
+            db.Table(tables["readings"]).put_item(
+                Item=put["Item"], ConditionExpression=put["ConditionExpression"]
+            )
+        except ClientError as put_exc:
+            if put_exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+                raise
+            raise ReadingCollision from None

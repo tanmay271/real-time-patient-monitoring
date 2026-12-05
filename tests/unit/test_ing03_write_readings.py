@@ -398,8 +398,18 @@ def test_missing_readings_table_returns_the_500_envelope(modules, aws):
 
 def test_missing_patients_table_returns_the_500_envelope(modules, aws):
     aws.Table(PATIENTS_TABLE).delete()
-    response = post(modules, make_reading(0, "P001"))
+    reading = make_reading(0, "P001")
+    response = post(modules, reading)
     assert_internal_error(response, PATIENTS_TABLE, READINGS_TABLE, "ResourceNotFound")
+    assert readings_items(aws) == []
+    aws.create_table(
+        TableName=PATIENTS_TABLE,
+        BillingMode="PAY_PER_REQUEST",
+        KeySchema=[{"AttributeName": "patient_id", "KeyType": "HASH"}],
+        AttributeDefinitions=[{"AttributeName": "patient_id", "AttributeType": "S"}],
+    )
+    assert json.loads(post(modules, reading)["body"])["accepted"] == 1
+    assert len(readings_items(aws)) == 1
 
 
 def test_dynamodb_client_error_does_not_leak_message_or_data(modules, monkeypatch, capsys):
