@@ -66,5 +66,7 @@ presentation hardware, because a projector is not a laptop screen")
 - [ ] Note the projector resolution and set browser zoom to 100 %
 - [ ] Patients and active alerts readable from the back of the room
 - [ ] Warning and critical distinguishable on the projector (icons + text)
+- [ ] Switch to Acknowledged alerts; identity and UTC time remain readable
+      without horizontal scrolling
 - [ ] Falling-oxygen trend visibly downward on the projector
 - [ ] Add the resolution, date and who checked to this file
