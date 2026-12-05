@@ -20,18 +20,18 @@ def _query_alert_keys(table, patient_rule, status):
 
 
 def _has_active_alert(table, patient_rule):
-    for hit in _query_alert_keys(table, patient_rule, "active"):
-        # The index can still show a row after its status has changed.
-        row = table.get_item(Key=hit, ConsistentRead=True).get("Item", {})
-        if row.get("status") == "active":
-            return True
+    for status in ("active", "acknowledged"):
+        for hit in _query_alert_keys(table, patient_rule, status):
+            row = table.get_item(Key=hit, ConsistentRead=True).get("Item", {})
+            if row.get("status") in ("active", "acknowledged"):
+                return True
     return False
 
 
 def create_alert(table, *, patient_id, episode_reading_id, match):
     """Create an active alert for a qualified rule and return the stored item.
 
-    Return None when the rule already has an active alert or the episode was
+    Return None when the rule has an active or acknowledged alert or the episode was
     already recorded. Use the same episode reading ID on retries and repeated
     calls for that episode, so a delayed GSI update cannot create another row.
     """
@@ -40,11 +40,22 @@ def create_alert(table, *, patient_id, episode_reading_id, match):
     if _has_active_alert(table, patient_rule):
         return None
 
+    item = build_alert_item(patient_id, episode_reading_id, match)
+    try:
+        table.put_item(Item=item, ConditionExpression=Attr("alert_id").not_exists())
+    except table.meta.client.exceptions.ConditionalCheckFailedException:
+        return None
+    return item
+
+
+def build_alert_item(patient_id, episode_reading_id, match):
+    """Build an alert row for a transactional ingestion write."""
+    patient_rule = f"{patient_id}#{match['rule']}"
     episode_uuid = uuid5(NAMESPACE_URL, f"{patient_rule}#{episode_reading_id}")
-    item = {
+    return {
         "alert_id": f"a-{episode_uuid.hex}",
         "patient_id": patient_id,
-        "rule": rule,
+        "rule": match["rule"],
         "severity": match["severity"],
         "status": "active",
         "patient_rule": patient_rule,
@@ -53,11 +64,6 @@ def create_alert(table, *, patient_id, episode_reading_id, match):
         "acknowledged_at": None,
         "resolved_at": None,
     }
-    try:
-        table.put_item(Item=item, ConditionExpression=Attr("alert_id").not_exists())
-    except table.meta.client.exceptions.ConditionalCheckFailedException:
-        return None
-    return item
 
 
 def resolve_patient_alerts(table, patient_id):

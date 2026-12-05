@@ -31,6 +31,8 @@ export default function AlertPanel({ rows, loaded, failed = false, unusable = 0,
               <th scope="col">Patient</th>
               <th scope="col">Rule</th>
               <th scope="col">Raised at (UTC)</th>
+              {acknowledged && <th scope="col">Acknowledged by</th>}
+              {acknowledged && <th scope="col">Acknowledged at (UTC)</th>}
               {renderAction && <th scope="col">Action</th>}
             </tr>
           </thead>
@@ -41,6 +43,8 @@ export default function AlertPanel({ rows, loaded, failed = false, unusable = 0,
                 <td>{row.patient_id}</td>
                 <td>{row.rule}</td>
                 <td>{row.created_at}</td>
+                {acknowledged && <td>{row.acknowledged_by}</td>}
+                {acknowledged && <td>{row.acknowledged_at}</td>}
                 {renderAction && <td>{renderAction(row)}</td>}
               </tr>
             ))}
