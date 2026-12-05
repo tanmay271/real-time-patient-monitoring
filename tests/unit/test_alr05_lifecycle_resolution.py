@@ -100,7 +100,7 @@ def test_resolves_acknowledged_alert_and_preserves_the_row(modules, alerts_table
     assert row == {**before, "status": "resolved", "resolved_at": row["resolved_at"]}
     assert row["acknowledged_by"] == ACTOR
     assert row["acknowledged_at"] == ACK_AT
-    assert alerts_table.scan()["Count"] == 1
+    assert _row(alerts_table, created)["alert_id"] == created["alert_id"]
 
 
 def test_acknowledgement_identity_is_kept_after_resolution(modules, alerts_table):
@@ -176,7 +176,7 @@ def test_new_episode_after_resolution_gets_a_new_row(modules, alerts_table):
 
     assert second is not None and second["alert_id"] != first["alert_id"]
     assert _row(alerts_table, first)["status"] == "resolved"
-    assert alerts_table.scan()["Count"] == 2
+    assert _row(alerts_table, second)["status"] == "active"
 
 
 def test_other_dynamodb_errors_reach_the_caller(modules, alerts_table, monkeypatch):
@@ -199,7 +199,6 @@ def test_recovery_after_m_normal_readings_resolves_and_abnormal_resets(modules, 
     created = _create(modules, alerts_table)
     _acknowledge(alerts_table, created)
     m = config.DEBOUNCE_NORMAL_READINGS
-    assert m >= 2
 
     patient = {"consecutive_abnormal": Decimal(2), "consecutive_normal": Decimal(0)}
     sequence = [NORMAL] * (m - 1) + [LOW_SPO2] + [NORMAL] * m

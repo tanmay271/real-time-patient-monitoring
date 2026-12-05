@@ -5,20 +5,26 @@ from uuid import NAMESPACE_URL, uuid5
 
 from boto3.dynamodb.conditions import Attr, Key
 
+from ingest.alerts import RULES
 
-def _has_active_alert(table, patient_rule):
+
+def _query_alert_keys(table, patient_rule, status):
     pages = table.meta.client.get_paginator("query").paginate(
         TableName=table.name,
         IndexName="GSI1",
-        KeyConditionExpression=Key("patient_rule").eq(patient_rule) & Key("status").eq("active"),
+        KeyConditionExpression=Key("patient_rule").eq(patient_rule) & Key("status").eq(status),
         ProjectionExpression="alert_id",
     )
     for page in pages:
-        for hit in page["Items"]:
-            # The index can still show a row after its status has changed.
-            row = table.get_item(Key=hit, ConsistentRead=True).get("Item", {})
-            if row.get("status") == "active":
-                return True
+        yield from page["Items"]
+
+
+def _has_active_alert(table, patient_rule):
+    for hit in _query_alert_keys(table, patient_rule, "active"):
+        # The index can still show a row after its status has changed.
+        row = table.get_item(Key=hit, ConsistentRead=True).get("Item", {})
+        if row.get("status") == "active":
+            return True
     return False
 
 
@@ -52,3 +58,30 @@ def create_alert(table, *, patient_id, episode_reading_id, match):
     except table.meta.client.exceptions.ConditionalCheckFailedException:
         return None
     return item
+
+
+def resolve_patient_alerts(table, patient_id):
+    """Resolve acknowledged alerts after the caller confirms debounce readiness.
+
+    Thresholds and lifecycle rules are educational project settings, not clinical guidance.
+    Return the IDs of the alerts this call resolved.
+    """
+    resolved_ids = []
+    for rule in RULES:
+        for hit in _query_alert_keys(table, f"{patient_id}#{rule}", "acknowledged"):
+            try:
+                table.update_item(
+                    Key=hit,
+                    UpdateExpression="SET #status = :resolved, resolved_at = :now",
+                    ConditionExpression="attribute_exists(alert_id) AND #status = :acknowledged",
+                    ExpressionAttributeNames={"#status": "status"},
+                    ExpressionAttributeValues={
+                        ":resolved": "resolved",
+                        ":now": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        ":acknowledged": "acknowledged",
+                    },
+                )
+            except table.meta.client.exceptions.ConditionalCheckFailedException:
+                continue
+            resolved_ids.append(hit["alert_id"])
+    return resolved_ids
