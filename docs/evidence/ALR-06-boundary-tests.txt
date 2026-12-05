@@ -1,0 +1,12 @@
+ALR-06 boundary tests (UNIT-03)
+Tester: Himisha Gupta
+Date (UTC): 2026-12-05
+Environment: macOS, Python 3.13.7, pytest 9.2.0
+
+Coverage: below, at, and above ten vital-sign thresholds, the combination threshold, and both consecutive-reading limits. Synthetic inputs only.
+
+$ python -m pytest tests/unit/test_alr06_boundaries.py -v
+39 passed in 0.03s
+
+$ python -m pytest tests/unit -q
+1466 passed in 49.75s

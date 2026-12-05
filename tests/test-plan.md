@@ -28,6 +28,7 @@ should be someone other than whoever wrote the file under test.
 |---|---|---|---|---|---|---|---|
 | UNIT-01 | `infra/template.yaml` exists on the branch. | `pytest tests/unit/test_infra_template.py` and, separately, `sam validate --lint --template infra/template.yaml` | All 11 pytest assertions pass; `sam validate --lint` exits 0. | `pytest`: 11 passed in 0.06s. `sam validate --lint`: "infra/template.yaml is a valid SAM Template". | 2026-11-24 | Tanmay | `docs/evidence/UNIT-01-infra-template-checks.txt` |
 | UNIT-02 | ING-02 merged (`src/ingest/handler.py`, `src/ingest/validation.py`); dev requirements installed. | `pytest tests/unit/test_tst02_ingestion_validation.py` | Every structurally valid batch returns 200 with `accepted`/`rejected`/`duplicate`/`errors` adding up to the batch size; every malformed batch returns 400 `INVALID_BATCH`; invalid readings are rejected per item without echoing values. | 89 passed. One contract discrepancy reported in the evidence file (undocumented timestamp freshness rule); not asserted. | 2026-12-03 | S-Muaz | `docs/evidence/TST-02-ingestion-validation.txt` |
+| UNIT-03 | ALR-02 and ALR-03 merged, and dev requirements installed. | `python -m pytest tests/unit/test_alr06_boundaries.py -v` and `python -m pytest tests/unit -q` | Below, at, and above each vital, combination, and debounce threshold produce the expected results. | 39 boundary cases passed. Full unit suite: 1466 passed. | 2026-12-05 | Himisha Gupta | `docs/evidence/ALR-06-boundary-tests.txt` |
 
 ## API
 
