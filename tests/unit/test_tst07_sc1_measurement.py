@@ -6,6 +6,7 @@ makes every 3 s) until the reading shows up. These tests drive it with fake
 send/poll callables; no network, no AWS. All data is synthetic.
 """
 import importlib.util
+import json
 import math
 import re
 import sys
@@ -298,3 +299,66 @@ def test_script_never_prints_the_token():
     text = SCRIPT.read_text(encoding="utf-8")
     # The token is read from an environment variable named on the command line.
     assert "environ" in text
+
+
+# --- --via lambda send path -------------------------------------------------
+
+def test_ingest_event_matches_the_api_gateway_proxy_shape(m):
+    reading = m.build_reading("P001", 70, NOW)
+    event = m.ingest_event(reading, 4)
+
+    assert event["version"] == "2.0"
+    assert event["routeKey"] == "POST /readings"
+    assert event["rawPath"] == "/readings"
+    assert event["requestContext"]["http"] == {"method": "POST", "path": "/readings"}
+    assert event["requestContext"]["requestId"] == "sc1-trial-4"
+    assert event["isBase64Encoded"] is False
+    assert json.loads(event["body"]) == {"readings": [reading]}
+
+
+def test_ingest_event_carries_no_patient_values_outside_the_body(m):
+    reading = m.build_reading("P002", 70, NOW)
+    event = dict(m.ingest_event(reading, 1))
+    event.pop("body")
+
+    assert "P002" not in json.dumps(event)
+    assert "70" not in json.dumps(event["headers"])
+
+
+def test_lambda_response_body_returns_the_counts(m):
+    payload = json.dumps({"statusCode": 200, "body": json.dumps(OK_BODY)})
+    assert m.lambda_response_body(payload) == OK_BODY
+
+
+@pytest.mark.parametrize("status", [400, 500])
+def test_lambda_response_body_rejects_a_non_200_response(m, status):
+    payload = json.dumps({"statusCode": status, "body": json.dumps({"error": {}})})
+    with pytest.raises(ValueError):
+        m.lambda_response_body(payload)
+
+
+def test_via_defaults_to_the_signed_api_route(m):
+    assert m.parse_args(BASE).via == "api"
+
+
+def test_via_lambda_needs_a_function_name(m):
+    with pytest.raises(SystemExit):
+        m.parse_args(BASE + ["--via", "lambda"])
+
+    ns = m.parse_args(BASE + ["--via", "lambda", "--ingest-function", "fn"])
+    assert ns.via == "lambda" and ns.ingest_function == "fn"
+
+
+def test_via_rejects_an_unknown_send_path(m):
+    with pytest.raises(SystemExit):
+        m.parse_args(BASE + ["--via", "dynamodb"])
+
+
+@pytest.mark.parametrize("via,expected", [
+    ("api", "signed POST /readings"),
+    ("lambda", "direct ingest function invoke"),
+])
+def test_report_names_the_send_path(m, via, expected):
+    trials = _trials([1.5])
+    report = m.format_report(trials, m.summarize(trials), via=via)
+    assert expected in report

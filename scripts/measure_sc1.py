@@ -1,5 +1,17 @@
 """Measure SC-1 from synthetic reading generation to the dashboard API response.
 
+The reading is sent one of two ways, chosen with --via:
+
+  api     POST /readings on the HTTP API, signed with SigV4. Needs an
+          execute-api:Invoke grant on that route, which infra/README.md
+          ("Ingestion route protection") leaves with the account owner.
+  lambda  Invoke the ingest function directly with the same API Gateway
+          proxy event. Measures the same ingestion code and the same read
+          path, and excludes only the API Gateway hop in front of it.
+
+Either way the clock starts before the reading is built and stops on the
+first GET /patients response that shows it, so the read path is unchanged.
+
 Synthetic data only. This is not a medical device. Browser rendering after
 the response is outside the measurement.
 """
@@ -65,6 +77,30 @@ def build_reading(patient_id, heart_rate, now_utc):
         "systolic_bp": 118,
         "diastolic_bp": 76,
     }
+
+
+def ingest_event(reading, trial):
+    """Return the API Gateway v2 proxy event POST /readings would deliver."""
+    return {
+        "version": "2.0",
+        "routeKey": "POST /readings",
+        "rawPath": "/readings",
+        "headers": {"content-type": "application/json"},
+        "requestContext": {
+            "requestId": f"sc1-trial-{trial}",
+            "http": {"method": "POST", "path": "/readings"},
+        },
+        "body": json.dumps({"readings": [reading]}),
+        "isBase64Encoded": False,
+    }
+
+
+def lambda_response_body(payload):
+    """Return the JSON body of an ingest function response payload."""
+    envelope = json.loads(payload)
+    if envelope.get("statusCode") != 200:
+        raise ValueError("ingest function did not return 200")
+    return json.loads(envelope["body"])
 
 
 def reading_visible(patients, reading):
@@ -202,8 +238,15 @@ def summarize(trials):
     }
 
 
-def format_report(trials, summary):
-    lines = [f"SC-1 on the dashboard API read path (target < {TARGET_SECONDS:g} s)"]
+def format_report(trials, summary, via="api"):
+    sent = {
+        "api": "signed POST /readings on the HTTP API",
+        "lambda": "a direct ingest function invoke with the API Gateway proxy event",
+    }[via]
+    lines = [
+        f"SC-1 on the dashboard API read path (target < {TARGET_SECONDS:g} s)",
+        f"Reading sent through: {sent}.",
+    ]
     fields = (
         "trial", "reading_id", "timestamp", "t0_utc", "post_done_s", "visible_utc",
         "latency_s", "polls", "status", "error",
@@ -222,7 +265,7 @@ def format_report(trials, summary):
         "Nearest-rank p95 is the ceil(0.95 * visible trials)-th smallest visible latency.",
         f"{summary['n_under_target']} of {summary['n']} trials under {TARGET_SECONDS:g} s.",
         f"SC-1 on the API read path was {verdict}.",
-        "Not measured — browser render time after the response.",
+        "Not measured: browser render time after the response.",
     ])
     return "\n".join(lines)
 
@@ -241,10 +284,20 @@ def parse_args(argv):
         "--token-env", default="SC1_ID_TOKEN", help="environment variable holding the Cognito ID token",
     )
     parser.add_argument("--profile", help="AWS credential profile")
+    parser.add_argument(
+        "--via", choices=("api", "lambda"), default="api",
+        help="send the reading through the signed HTTP API route or the ingest function (default api)",
+    )
+    parser.add_argument(
+        "--ingest-function",
+        help="ingest function name, required with --via lambda",
+    )
     parser.add_argument("--trials", type=int, default=20, metavar="1-40", help="number of trials (default 20)")
     parser.add_argument("--patient", choices=_PATIENTS, default="P001", help="synthetic patient (default P001)")
     parser.add_argument("--output", type=Path, help="path for a copy of the report")
     args = parser.parse_args(argv)
+    if args.via == "lambda" and not args.ingest_function:
+        parser.exit(2, "--via lambda needs --ingest-function.\n")
     if not 1 <= args.trials <= 40:
         parser.exit(2, "--trials must be between 1 and 40.\n")
     if not args.token_env or "=" in args.token_env or "\0" in args.token_env:
@@ -310,7 +363,7 @@ def main(argv=None):
     readings_url = base_url + "/readings"
     opener = urllib.request.build_opener(_NoRedirect())
 
-    def send(reading):
+    def send_signed(reading, trial):
         body = json.dumps({"readings": [reading]}).encode("utf-8")
         signed_request = AWSRequest(
             method="POST", url=readings_url, data=body, headers={"Content-Type": "application/json"},
@@ -320,6 +373,28 @@ def main(argv=None):
             readings_url, data=body, method="POST", headers=dict(signed_request.headers.items()),
         )
         return _read_json(opener, request)
+
+    if args.via == "lambda":
+        try:
+            lambda_client = botocore.session.Session(
+                profile=args.profile
+            ).create_client("lambda", region_name="us-east-1")
+        except (BotoCoreError, ClientError, OSError, ValueError):
+            print("Could not create a Lambda client for --via lambda.", file=sys.stderr)
+            return 1
+
+        def send_direct(reading, trial):
+            response = lambda_client.invoke(
+                FunctionName=args.ingest_function,
+                Payload=json.dumps(ingest_event(reading, trial)).encode("utf-8"),
+            )
+            if response.get("FunctionError"):
+                raise ValueError("ingest function raised an error")
+            return lambda_response_body(response["Payload"].read())
+
+        send = send_direct
+    else:
+        send = send_signed
 
     def poll():
         request = urllib.request.Request(patients_url, headers={"Authorization": f"Bearer {token}"})
@@ -340,7 +415,7 @@ def main(argv=None):
             trial=trial,
             patient_id=args.patient,
             heart_rate=59 + trial,
-            send=send,
+            send=lambda reading, trial=trial: send(reading, trial),
             poll=poll,
             poll_interval=POLL_INTERVAL_SECONDS,
             timeout=TIMEOUT_SECONDS,
@@ -348,7 +423,7 @@ def main(argv=None):
         ))
 
     summary = summarize(trials)
-    report = format_report(trials, summary)
+    report = format_report(trials, summary, via=args.via)
     print(report)
     if args.output is not None:
         try:

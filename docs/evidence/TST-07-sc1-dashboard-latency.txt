@@ -1,0 +1,112 @@
+TST-07 evidence: SC-1 dashboard latency measurement
+Register row: PERF-SC1 in tests/test-plan.md
+Captured: 2026-12-05 (UTC)
+Tester: Tanmay
+Target: SC-1, reading generation to visible on dashboard, < 5 s
+(docs/architecture.md section 1)
+Code under test: scripts/measure_sc1.py against src/ingest/handler.py and
+src/api/handler.py, at main fe5541d
+Python 3.13.17
+
+Stack
+-----
+Isolated short-lived stack patient-monitoring-tanmay-tst07 (Env=tanmay-tst07)
+in us-east-1, deployed from infra/template.yaml and seeded with
+scripts/seed.py (P001, P002, P003). No other contributor's simulator wrote to
+it, as docs/architecture.md section 8 requires for the TST measurements. The
+API URL, account ID, Cognito user-pool ID, app-client ID, temporary password
+and ID token are all redacted here and were never written to a file in the
+repository. A temporary administrator-created Cognito user held a password
+generated at run time.
+
+What is measured
+----------------
+T0 is taken immediately before the reading is built. The clock stops on the
+first GET /patients response whose P001 row carries the new
+latest_reading_at and heart_rate. GET /patients is the exact request the
+dashboard polls every 3 s (frontend/src/api/polling.js sets
+POLL_INTERVAL_MS = 3000), and the harness polls on the same 3 s cadence with
+a random first-poll offset in [0, 3) s so the measurement does not sit on one
+phase of the poll cycle. Trials are spaced at least 10 s apart.
+
+Send path
+---------
+Run with --via lambda: the reading is delivered by invoking
+patient-monitoring-tanmay-tst07-ingest directly with the same API Gateway v2
+proxy event that POST /readings would deliver. The ingestion code, the
+DynamoDB writes and the whole read path are the production ones.
+
+Excluded: the API Gateway hop in front of the ingest function. A signed
+POST /readings from this IAM user returns 403 {"message":"Forbidden"},
+because infra/iam-policy.json has no execute-api statement and
+infra/README.md ("Ingestion route protection") states that the
+execute-api:Invoke grant is the account owner's to attach and should stay off
+the shared developer group. For reference, a direct invoke returned in 0.226
+to 0.325 s after the first trial, so the excluded hop is small next to the
+3 s poll interval that dominates the figure. Once the grant exists, rerun
+with --via api to close the gap.
+
+Also not measured: browser render time after the response.
+
+Raw trials
+----------
+latency is seconds from T0 to the first GET /patients response showing
+the reading. send_done is seconds from T0 to the ingest response.
+Reproduce with:
+
+  python scripts/measure_sc1.py --api-url <REDACTED> --trials 20 \n      --patient P001 --via lambda \n      --ingest-function patient-monitoring-tanmay-tst07-ingest
+
+with the Cognito ID token in SC1_ID_TOKEN.
+
+trial= 1 timestamp=2026-12-05T22:16:22Z t0=2026-12-05T22:16:22.357083Z send_done=1.613 visible_utc=2026-12-05T22:16:25.901846Z latency=3.545 polls=2
+trial= 2 timestamp=2026-12-05T22:16:32Z t0=2026-12-05T22:16:32.001417Z send_done=0.229 visible_utc=2026-12-05T22:16:34.668143Z latency=2.667 polls=1
+trial= 3 timestamp=2026-12-05T22:16:42Z t0=2026-12-05T22:16:42.001319Z send_done=0.263 visible_utc=2026-12-05T22:16:42.306737Z latency=0.305 polls=1
+trial= 4 timestamp=2026-12-05T22:16:52Z t0=2026-12-05T22:16:52.000905Z send_done=0.243 visible_utc=2026-12-05T22:16:54.601297Z latency=2.600 polls=1
+trial= 5 timestamp=2026-12-05T22:17:02Z t0=2026-12-05T22:17:02.000584Z send_done=0.227 visible_utc=2026-12-05T22:17:04.961138Z latency=2.961 polls=1
+trial= 6 timestamp=2026-12-05T22:17:12Z t0=2026-12-05T22:17:12.000650Z send_done=0.248 visible_utc=2026-12-05T22:17:14.483536Z latency=2.483 polls=1
+trial= 7 timestamp=2026-12-05T22:17:22Z t0=2026-12-05T22:17:22.000966Z send_done=0.283 visible_utc=2026-12-05T22:17:22.857607Z latency=0.857 polls=1
+trial= 8 timestamp=2026-12-05T22:17:32Z t0=2026-12-05T22:17:32.000998Z send_done=0.247 visible_utc=2026-12-05T22:17:34.741523Z latency=2.740 polls=1
+trial= 9 timestamp=2026-12-05T22:17:42Z t0=2026-12-05T22:17:42.000632Z send_done=0.264 visible_utc=2026-12-05T22:17:42.790257Z latency=0.790 polls=1
+trial=10 timestamp=2026-12-05T22:17:52Z t0=2026-12-05T22:17:52.001261Z send_done=0.244 visible_utc=2026-12-05T22:17:52.581504Z latency=0.580 polls=1
+trial=11 timestamp=2026-12-05T22:18:02Z t0=2026-12-05T22:18:02.001141Z send_done=0.232 visible_utc=2026-12-05T22:18:02.401222Z latency=0.400 polls=1
+trial=12 timestamp=2026-12-05T22:18:12Z t0=2026-12-05T22:18:12.000349Z send_done=0.227 visible_utc=2026-12-05T22:18:14.503151Z latency=2.503 polls=1
+trial=13 timestamp=2026-12-05T22:18:22Z t0=2026-12-05T22:18:22.000707Z send_done=0.230 visible_utc=2026-12-05T22:18:24.000081Z latency=1.999 polls=1
+trial=14 timestamp=2026-12-05T22:18:32Z t0=2026-12-05T22:18:32.000766Z send_done=0.247 visible_utc=2026-12-05T22:18:34.102351Z latency=2.102 polls=1
+trial=15 timestamp=2026-12-05T22:18:42Z t0=2026-12-05T22:18:42.000537Z send_done=0.326 visible_utc=2026-12-05T22:18:44.460206Z latency=2.460 polls=1
+trial=16 timestamp=2026-12-05T22:18:52Z t0=2026-12-05T22:18:52.000579Z send_done=0.247 visible_utc=2026-12-05T22:18:54.659404Z latency=2.659 polls=1
+trial=17 timestamp=2026-12-05T22:19:02Z t0=2026-12-05T22:19:02.000893Z send_done=0.244 visible_utc=2026-12-05T22:19:03.364730Z latency=1.364 polls=1
+trial=18 timestamp=2026-12-05T22:19:12Z t0=2026-12-05T22:19:12.000699Z send_done=0.226 visible_utc=2026-12-05T22:19:14.125230Z latency=2.124 polls=1
+trial=19 timestamp=2026-12-05T22:19:22Z t0=2026-12-05T22:19:22.001046Z send_done=0.229 visible_utc=2026-12-05T22:19:23.566818Z latency=1.566 polls=1
+trial=20 timestamp=2026-12-05T22:19:32Z t0=2026-12-05T22:19:32.000505Z send_done=0.230 visible_utc=2026-12-05T22:19:33.301846Z latency=1.301 polls=1
+
+Calculation
+-----------
+Visible trials: 20 of 20. Timeouts: 0. Send failures: 0.
+Sorted latencies (s):
+0.305 0.400 0.580 0.790 0.857 1.301 1.364
+1.566 1.999 2.102 2.124 2.460 2.483 2.503
+2.600 2.659 2.667 2.740 2.961 3.545
+
+min    = 0.305 s
+median = (2.102 + 2.124) / 2 = 2.113 s
+mean   = 38.005 / 20 = 1.900 s
+max    = 3.545 s
+p95    = nearest rank, ceil(0.95 * 20) = 19th smallest = 2.961 s
+
+Trials under the 5 s target: 20 of 20 (100 %).
+Trial 1 is the slowest at 3.545 s; its send_done of 1.612 s is the
+ingest function's cold start.
+
+Result
+------
+MET. SC-1 is met on the measured path: every one of 20 trials became visible
+to the dashboard's own GET /patients request in under 5 s, with a maximum of
+3.545 s and a p95 of 2.961 s against a 5 s target. The figure is reported for
+the path described under "Send path"; the API Gateway ingestion hop and
+browser render time are excluded and named rather than estimated into the
+total.
+
+Teardown
+--------
+The temporary Cognito user was deleted, then the stack was deleted with
+sam delete. CloudFormation recorded DELETE_COMPLETE.

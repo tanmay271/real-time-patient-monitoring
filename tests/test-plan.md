@@ -69,6 +69,7 @@ Performance tests record latency, throughput, capacity, and other measured syste
 
 | ID | Prerequisites | Command/Action | Expected | Actual | Date | Tester | Evidence link |
 |---|---|---|---|---|---|---|---|
+| PERF-SC1 | WEB-02 and SIM-03 merged; isolated task stack deployed and seeded; temporary Cognito user with a valid ID token in `SC1_ID_TOKEN`. | `python scripts/measure_sc1.py --api-url <REDACTED> --trials 20 --patient P001 --via lambda --ingest-function <task-stack>-ingest` | Every trial becomes visible to `GET /patients`, the request the dashboard polls every 3 s, in under the 5 s SC-1 target. | MET. 20 of 20 trials visible, min 0.305 s, median 2.113 s, mean 1.900 s, p95 2.961 s, max 3.545 s. The API Gateway ingestion hop is excluded: the `execute-api:Invoke` grant is the account owner's to attach. | 2026-12-05 | Tanmay | `docs/evidence/TST-07-sc1-dashboard-latency.txt` |
 | PERF-SC2 | SIM-02 and alert ingestion merged; dev requirements installed; isolated task stack available. | `python scripts/measure_detection_rate.py --runs 1 --sensitivity`, then `python scripts/measure_detection_rate_live.py --stack-name <task-stack>` | At least 95 % of the three injected P002 emergencies raise their expected alerts; normal raises none. | 3/3 detected locally through the production handler and 3/3 on the isolated deployed stack; no false-positive alert rows. The injected P002 trajectories are deterministic; scope and raw counts are in the evidence file. | 2026-12-05 | Tanmay | `docs/evidence/TST-08-detection-rate.txt` |
 
 ## Demo
