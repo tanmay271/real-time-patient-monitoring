@@ -1,9 +1,4 @@
-"""Independent acceptance tests for TST-03.
-
-Verifies duplicate and reverse-timestamp ingestion behavior using moto.
-The alert assertion is currently blocked because alert creation is not
-connected to the ingestion handler.
-"""
+"""Acceptance tests for duplicate and reverse-timestamp ingestion."""
 
 import importlib
 import json
@@ -21,6 +16,7 @@ SRC_PATH = Path(__file__).resolve().parents[2] / "src"
 
 PATIENTS_TABLE = "tst03-patients"
 READINGS_TABLE = "tst03-readings"
+ALERTS_TABLE = "tst03-alerts"
 
 _NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
@@ -53,6 +49,7 @@ def aws(monkeypatch):
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
     monkeypatch.setenv("PATIENTS_TABLE", PATIENTS_TABLE)
     monkeypatch.setenv("READINGS_TABLE", READINGS_TABLE)
+    monkeypatch.setenv("ALERTS_TABLE", ALERTS_TABLE)
     monkeypatch.delenv("AWS_PROFILE", raising=False)
 
     with mock_aws():
@@ -80,6 +77,25 @@ def aws(monkeypatch):
                 {"AttributeName": "patient_id", "AttributeType": "S"},
                 {"AttributeName": "reading_time", "AttributeType": "S"},
             ],
+        )
+
+        db.create_table(
+            TableName=ALERTS_TABLE,
+            BillingMode="PAY_PER_REQUEST",
+            KeySchema=[{"AttributeName": "alert_id", "KeyType": "HASH"}],
+            AttributeDefinitions=[
+                {"AttributeName": "alert_id", "AttributeType": "S"},
+                {"AttributeName": "patient_rule", "AttributeType": "S"},
+                {"AttributeName": "status", "AttributeType": "S"},
+            ],
+            GlobalSecondaryIndexes=[{
+                "IndexName": "GSI1",
+                "KeySchema": [
+                    {"AttributeName": "patient_rule", "KeyType": "HASH"},
+                    {"AttributeName": "status", "KeyType": "RANGE"},
+                ],
+                "Projection": {"ProjectionType": "ALL"},
+            }],
         )
 
         yield db
@@ -133,8 +149,18 @@ def patient(aws):
     )["Item"]
 
 
+def alerts(aws):
+    return aws.Table(ALERTS_TABLE).query(
+        IndexName="GSI1",
+        KeyConditionExpression=Key("patient_rule").eq("P001#low_spo2"),
+    )["Items"]
+
+
 def test_duplicate_is_counted_without_second_write_or_state_update(handler, aws):
-    reading = make_reading(1, heart_rate=82)
+    initial = make_reading(0, age=1, spo2=90)
+    reading = make_reading(1, spo2=88)
+
+    assert response_body(post(handler, initial))["accepted"] == 1
 
     first = response_body(post(handler, reading))
     assert first == {
@@ -145,6 +171,9 @@ def test_duplicate_is_counted_without_second_write_or_state_update(handler, aws)
     }
 
     state_after_first_request = patient(aws)
+    alerts_after_first_request = alerts(aws)
+    assert len(alerts_after_first_request) == 1
+    assert alerts_after_first_request[0]["status"] == "active"
 
     second = response_body(post(handler, reading))
     assert second == {
@@ -154,18 +183,26 @@ def test_duplicate_is_counted_without_second_write_or_state_update(handler, aws)
         "errors": [],
     }
 
-    assert len(history(aws)) == 1
+    assert len(history(aws)) == 2
     assert patient(aws) == state_after_first_request
+    assert alerts(aws) == alerts_after_first_request
 
 
 def test_reverse_timestamp_order_keeps_history_and_newest_state(handler, aws):
     newer = make_reading(2, age=0, heart_rate=91)
     older = make_reading(3, age=30, heart_rate=61)
 
-    result = response_body(post(handler, newer, older))
+    first = response_body(post(handler, newer))
+    second = response_body(post(handler, older))
 
-    assert result == {
-        "accepted": 2,
+    assert first == {
+        "accepted": 1,
+        "rejected": 0,
+        "duplicate": 0,
+        "errors": [],
+    }
+    assert second == {
+        "accepted": 1,
         "rejected": 0,
         "duplicate": 0,
         "errors": [],
@@ -182,3 +219,5 @@ def test_reverse_timestamp_order_keeps_history_and_newest_state(handler, aws):
     assert current["latest_reading_id"] == newer["reading_id"]
     assert current["latest_reading_at"] == newer["timestamp"]
     assert current["heart_rate"] == 91
+    assert current["status"] == "normal"
+    assert current["consecutive_normal"] == 1
