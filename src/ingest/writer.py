@@ -82,8 +82,8 @@ def write_reading(tables, reading):
     `tables` maps "patients" and "readings" to table names. The DynamoDB
     resource is created per call so tests control region and credentials.
 
-    The table key has second resolution. Reject a key collision rather than
-    overwriting an earlier reading. The history write and current-state update
+    The table key has second resolution. An exact retry returns False, and a
+    different reading at that key is rejected. The history write and current-state update
     are atomic, so a failed update cannot leave a half-written reading. A late
     reading is written to history alone, without moving current state backward.
     """
@@ -95,6 +95,7 @@ def write_reading(tables, reading):
         "ConditionExpression": (
             "attribute_not_exists(patient_id) AND attribute_not_exists(reading_id)"
         ),
+        "ReturnValuesOnConditionCheckFailure": "ALL_OLD",
     }
     expression, values = build_patient_update(reading)
     update = {
@@ -121,14 +122,30 @@ def write_reading(tables, reading):
         ):
             raise
         if reasons[0].get("Code") == "ConditionalCheckFailed":
+            stored_id = (reasons[0].get("Item") or {}).get("reading_id")
+            if isinstance(stored_id, dict):
+                stored_id = stored_id.get("S")
+            if stored_id == reading["reading_id"]:
+                return False
+            if stored_id is None:
+                raise
             raise ReadingCollision from None
         if reasons[1].get("Code") != "ConditionalCheckFailed":
             raise
         try:
             db.Table(tables["readings"]).put_item(
-                Item=put["Item"], ConditionExpression=put["ConditionExpression"]
+                Item=put["Item"], ConditionExpression=put["ConditionExpression"],
+                ReturnValuesOnConditionCheckFailure="ALL_OLD",
             )
         except ClientError as put_exc:
             if put_exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
                 raise
+            stored_id = (put_exc.response.get("Item") or {}).get("reading_id")
+            if isinstance(stored_id, dict):
+                stored_id = stored_id.get("S")
+            if stored_id == reading["reading_id"]:
+                return False
+            if stored_id is None:
+                raise
             raise ReadingCollision from None
+    return True

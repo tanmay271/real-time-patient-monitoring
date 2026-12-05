@@ -321,6 +321,17 @@ def test_same_second_collision_rejects_only_distinct_reading(modules, aws):
     assert patient_item(aws, "P001")["heart_rate"] == 72
 
 
+def test_exact_retry_counts_duplicate_without_rewriting_history(modules, aws):
+    reading = make_reading(0, "P001", heart_rate=72)
+    assert json.loads(post(modules, reading)["body"])["accepted"] == 1
+    before = readings_items(aws)[0]
+    changed_retry = dict(reading, heart_rate=140)
+    body = json.loads(post(modules, changed_retry)["body"])
+    assert (body["accepted"], body["rejected"], body["duplicate"]) == (0, 0, 1)
+    assert readings_items(aws) == [before]
+    assert patient_item(aws, "P001")["heart_rate"] == 72
+
+
 def test_older_reading_stays_in_history_without_regressing_patient(modules, aws):
     newer = make_reading(0, "P001", heart_rate=90)
     older = make_reading(1, "P001", heart_rate=60)

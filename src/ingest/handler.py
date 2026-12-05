@@ -33,6 +33,7 @@ def lambda_handler(event, context):
         valid_readings, errors = validation.validate_batch(body_text)
         tables = table_names()
         accepted = 0
+        duplicates = 0
         invalid_indices = {error["index"] for error in errors}
         valid_indices = (
             index for index in range(len(valid_readings) + len(errors))
@@ -40,8 +41,10 @@ def lambda_handler(event, context):
         )
         for index, reading in zip(valid_indices, valid_readings):
             try:
-                writer.write_reading(tables, reading)
-                accepted += 1
+                if writer.write_reading(tables, reading):
+                    accepted += 1
+                else:
+                    duplicates += 1
             except writer.ReadingCollision:
                 errors.append({
                     "index": index,
@@ -51,7 +54,7 @@ def lambda_handler(event, context):
         response = {
             "accepted": accepted,
             "rejected": len(errors),
-            "duplicate": 0,
+            "duplicate": duplicates,
             "errors": errors,
         }
         status_code = 200
