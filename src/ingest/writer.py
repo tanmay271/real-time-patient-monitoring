@@ -43,6 +43,42 @@ def _transact_with_retry(db, put, update):
                 raise
 
 
+def _stored_value(value):
+    """Accept native resource values and typed transaction failure values."""
+    if isinstance(value, dict):
+        if "S" in value:
+            return value["S"]
+        if "N" in value:
+            return Decimal(value["N"])
+    return value
+
+
+def _repair_patient(db, tables, stored):
+    """Restore current state from the stored row after a same-ID retry."""
+    reading = {
+        "patient_id": _stored_value(stored["patient_id"]),
+        "timestamp": _stored_value(stored["reading_time"]),
+        "reading_id": _stored_value(stored["reading_id"]),
+        "device_id": _stored_value(stored["device_id"]),
+    }
+    for field in VITAL_FIELDS:
+        reading[field] = _stored_value(stored[field])
+    expression, values = build_patient_update(reading)
+    try:
+        db.Table(tables["patients"]).update_item(
+            Key={"patient_id": reading["patient_id"]},
+            UpdateExpression=expression,
+            ConditionExpression=(
+                "attribute_not_exists(latest_reading_at) OR "
+                "latest_reading_at < :latest_reading_at"
+            ),
+            ExpressionAttributeValues=values,
+        )
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            raise
+
+
 def to_decimal(value):
     """Return value as a Decimal without ever passing through a float."""
     if isinstance(value, bool) or isinstance(value, float):
@@ -99,27 +135,25 @@ def build_patient_update(reading):
 
 
 def write_reading(tables, reading):
-    """Write one validated reading to readings, then update the patient.
+    """Atomically store a new reading and advance current state if newer.
 
     `tables` maps "patients" and "readings" to table names. The DynamoDB
     resource is created per call so tests control region and credentials.
-
-    The table key has second resolution. An exact retry returns False, and a
-    different reading at that key is rejected. The history write and current-state update
-    are atomic, so a failed update cannot leave a half-written reading. A late
-    reading is written to history alone, without moving current state backward.
+    A retry of the same key and reading ID returns False. A different reading
+    at that key is rejected. A late reading is retained without moving the
+    patient state backward. Other write failures leave neither item changed.
     """
     db = boto3.resource("dynamodb")
-
+    item = build_reading_item(reading)
+    expression, values = build_patient_update(reading)
     put = {
         "TableName": tables["readings"],
-        "Item": build_reading_item(reading),
+        "Item": item,
         "ConditionExpression": (
             "attribute_not_exists(patient_id) AND attribute_not_exists(reading_id)"
         ),
         "ReturnValuesOnConditionCheckFailure": "ALL_OLD",
     }
-    expression, values = build_patient_update(reading)
     update = {
         "TableName": tables["patients"],
         "Key": {"patient_id": reading["patient_id"]},
@@ -142,30 +176,31 @@ def write_reading(tables, reading):
         ):
             raise
         if reasons[0].get("Code") == "ConditionalCheckFailed":
-            stored_id = (reasons[0].get("Item") or {}).get("reading_id")
-            if isinstance(stored_id, dict):
-                stored_id = stored_id.get("S")
-            if stored_id == reading["reading_id"]:
-                return False
-            if stored_id is None:
+            old = reasons[0].get("Item") or {}
+            old_id = _stored_value(old.get("reading_id"))
+            if old_id is None:
                 raise
-            raise ReadingCollision from None
+            if old_id != reading["reading_id"]:
+                raise ReadingCollision from None
+            _repair_patient(db, tables, old)
+            return False
         if reasons[1].get("Code") != "ConditionalCheckFailed":
             raise
+        # The patient already has an equal or newer reading. Store this late
+        # reading alone; the condition still protects its history key.
         try:
-            db.Table(tables["readings"]).put_item(
-                Item=put["Item"], ConditionExpression=put["ConditionExpression"],
-                ReturnValuesOnConditionCheckFailure="ALL_OLD",
-            )
+            db.Table(tables["readings"]).put_item(**{
+                key: value for key, value in put.items() if key != "TableName"
+            })
         except ClientError as put_exc:
             if put_exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
                 raise
-            stored_id = (put_exc.response.get("Item") or {}).get("reading_id")
-            if isinstance(stored_id, dict):
-                stored_id = stored_id.get("S")
-            if stored_id == reading["reading_id"]:
-                return False
-            if stored_id is None:
+            old = put_exc.response.get("Item") or {}
+            old_id = _stored_value(old.get("reading_id"))
+            if old_id is None:
                 raise
-            raise ReadingCollision from None
+            if old_id != reading["reading_id"]:
+                raise ReadingCollision from None
+            _repair_patient(db, tables, old)
+            return False
     return True

@@ -58,6 +58,8 @@ The ingest writer protects this key with a conditional put. A second, distinct r
 
 The history put and a newer current-state update are one DynamoDB transaction. If either write fails, neither is committed. An older reading is stored with a conditional put alone and leaves current state unchanged. An exact retry at the same key and `reading_id` is counted as a duplicate; a different ID is a conflict.
 
+If an older deployed writer left a history row without updating current state, a same-ID retry repairs current state from that stored row, never from changed retry payload values. The repair applies only when the stored timestamp is strictly newer than current state. An equal or later current reading stays untouched.
+
 The `ConditionExpression attribute_not_exists(reading_id)` condition is evaluated only against the item at the specific `(patient_id, reading_time)` key. It therefore provides `reading_id` uniqueness at that key, not `reading_id` uniqueness across the table. This scope is inherited from the design in `docs/architecture.md` §2.5, rather than being a new decision here, and is sufficient for the exact retry case described there: the same reading, with the same `reading_id`, retried with the same `patient_id` and `reading_time`.
 
 | Attribute | DynamoDB type | Meaning |
