@@ -66,7 +66,7 @@ Performance tests record latency, throughput, capacity, and other measured syste
 
 | ID | Prerequisites | Command/Action | Expected | Actual | Date | Tester | Evidence link |
 |---|---|---|---|---|---|---|---|
-| PERF-SC2 | ALR-02, ALR-03, ALR-04 and SIM-02 merged; dev requirements installed. | `python scripts/measure_detection_rate.py --runs 100 --sensitivity` | At least 95 % of injected emergencies (falling_oxygen, high_heart_rate, fever on P002) raise the expected alert; no alert on normal runs. | 300 of 300 detected (100.0 %); 0 false-positive alert rows in 400 runs. Measured on the merged modules with moto; re-run through the handler after PR #143. Findings on severity and minimum run length in the evidence file. | 2026-12-05 | S-Muaz | `docs/evidence/TST-08-detection-rate.txt` |
+| PERF-SC2 | SIM-02 and alert ingestion merged; dev requirements installed; isolated task stack available. | `python scripts/measure_detection_rate.py --runs 1 --sensitivity`, then `python scripts/measure_detection_rate_live.py --stack-name <task-stack>` | At least 95 % of the three injected P002 emergencies raise their expected alerts; normal raises none. | 3/3 detected locally through the production handler and 3/3 on the isolated deployed stack; no false-positive alert rows. The injected P002 trajectories are deterministic; scope and raw counts are in the evidence file. | 2026-12-05 | Tanmay | `docs/evidence/TST-08-detection-rate.txt` |
 
 ## Demo
 

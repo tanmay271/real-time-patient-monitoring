@@ -1,80 +1,65 @@
-TST-08 evidence: SC-2 emergency detection rate across an injected scenario set
+TST-08 evidence: SC-2 emergency detection across the fixed SIM-02 scenario set
 Register row: PERF-SC2 in tests/test-plan.md
 Captured: 2026-12-05 (UTC)
-Tester: S-Muaz. Not an author of SIM-02, ALR-03 or ALR-04, but the author of
-ALR-02 (rule evaluation), which is one link in the measured chain. Per the
-tests/test-plan.md rule, a reviewer who did not write ALR-02 should re-run the
-command below and confirm the result.
-Code measured: main 9850ccd (ING-02 validation, ALR-02 rules, ALR-03 debounce,
-ALR-04 alert creation, SIM-02 scenarios). DynamoDB mocked with moto; the
-simulator runs in-process with a fake clock. No AWS calls, synthetic data only.
-Thresholds are educational project settings, not clinical guidance.
+Tester: Tanmay, an independent reviewer of this measurement who did not
+write SIM-02 or the ALR-02 rule evaluator.
+Code base: main 9a9f4e6 plus this PR's measurement changes.
+All records are synthetic. Thresholds are educational project settings.
 
 Method
-- Injected scenario set: falling_oxygen, high_heart_rate and fever, 100 runs
-  each (seeds 0-99), 10 batches per run (the SIM-02 demo length), 5 s apart.
-  Each run injects one emergency on P002. Plus 100 normal runs (no emergency).
-- Every reading passes through the merged chain in arrival order per patient:
-  validation.validate_batch -> debounce.advance_debounce -> alert_store.create_alert
-  (alerts table with GSI1). Patient counters and the alerts table are reset
-  between runs.
-- Detected = the expected alert row (P002 + scenario rule) exists at the end
-  of the run. Any other alert row = false positive.
-- Detection rate = detected / injected.
+- The set is falling_oxygen, high_heart_rate and fever, each injected on
+  P002 for 10 simulator batches at five-second simulated intervals. A normal
+  run checks for false-positive alerts. Each batch has readings for P001,
+  P002 and P003.
+- The local measurement calls ingest.handler.lambda_handler for each batch.
+  The production writer writes readings, advances debounce and stores alerts
+  in three isolated moto DynamoDB tables. It checks every response count and
+  reads newly created alert rows after each batch.
+- A fresh task-scoped stack in us-east-1 ran the same four scenarios through
+  its deployed IngestFunction. The script read the stack's alerts table after
+  each invocation. Scenarios used successive timestamps and distinct rules;
+  only newly created alerts counted. The normal run went first.
+- Detection rate = scenario runs with an alert for the expected P002 rule /
+  three injected emergency runs. Any other new alert is a false positive.
+  P002's emergency trajectory is deterministic; random seeds affect only
+  noise on other readings, so repeating seeds would not provide independent
+  emergency-detection samples.
 
-$ python scripts/measure_detection_rate.py --runs 100 --sensitivity
-SC-2 emergency detection rate (TST-08)
-Runs per scenario: 100; iterations per run: 10; interval: 5 s (fake clock); seeds 0..99
-Debounce: alert after 2 consecutive qualifying readings
+Local production-handler measurement
+$ python scripts/measure_detection_rate.py --runs 1 --sensitivity
+normal: 0 new alerts
+falling_oxygen: 1/1 detected, alert after P002 batch 7, warning
+high_heart_rate: 1/1 detected, alert after P002 batch 8, warning
+fever: 1/1 detected, alert after P002 batch 7, warning
+3/3 injected emergencies detected (100.0%); 0 false-positive rows.
+Sensitivity: 2 batches 0/1 for each emergency; 3, 4, 5 and 20 batches
+1/1 for each emergency. The configured debounce needs two qualifying reads.
 
-scenario          runs  detected     rate  false pos  readings until alert  severity
-falling_oxygen     100       100   100.0%          0  7-7                   warning 100
-high_heart_rate    100       100   100.0%          0  8-8                   warning 100
-fever              100       100   100.0%          0  7-7                   warning 100
-normal             100         -      n/a          0  -                     -
+Isolated deployed stack measurement
+Stack: patient-monitoring-tanmay-tst08, region us-east-1.
+$ python scripts/measure_detection_rate_live.py --stack-name patient-monitoring-tanmay-tst08
+normal: 0 new alerts
+falling_oxygen: 1/1 detected, alert after P002 batch 7, warning
+high_heart_rate: 1/1 detected, alert after P002 batch 8, warning
+fever: 1/1 detected, alert after P002 batch 7, warning
+3/3 injected emergencies detected (100.0%); 0 false-positive rows.
+Each invocation returned accepted=3, rejected=0, duplicate=0.
+The stack was deleted after the run. Direct Lambda invocation exercises the
+deployed ingestion handler and storage; HTTP API authorization is checked by
+its separate API tests.
 
-Injected emergencies: 300; detected: 300; detection rate: 100.0%
-False-positive alert rows (all scenarios, including normal): 0
-SC-2 target >= 95%: MET
+Verification
+$ python -m pytest tests/unit/test_tst08_detection_rate.py -q -p no:cacheprovider
+14 passed in 91.37s. The suite checks the real handler entry, responses,
+scenario alerts, normal behavior, debounce sensitivity, false-positive
+failure and CLI results.
 
-Sensitivity to run length (the scenario reaches its critical value on the last iteration)
-iterations   falling_oxygen  high_heart_rate            fever
-         2             0/20             0/20             0/20
-         3            20/20            20/20            20/20
-         4            20/20            20/20            20/20
-         5            20/20            20/20            20/20
-        20            20/20            20/20            20/20
+Conclusion and scope
+SC-2 meets the >=95% target for the three specified, deterministic injected
+emergency scenarios: 3/3 detected on both the local handler and isolated
+deployed stack. This does not estimate detection over untested scenarios or
+patient populations. The warning alert remains open when the last batch
+reaches a critical value; escalation is outside this measurement.
 
-Result
-SC-2 target >= 95 %: MET. 300 of 300 injected emergencies detected (100.0 %),
-0 false-positive alert rows across 400 runs.
-
-Findings (reported, not failures)
-1. Each alert is raised at warning severity. The scenarios reach their
-   critical value only on the last iteration; by then the warning alert for
-   the same rule is active, so ALR-04 suppression keeps one row and its
-   severity is not raised to critical. Whether an active alert should
-   escalate is an open design question for ALR-04/ALR-05.
-2. Detection needs at least 3 iterations at the default debounce (N=2): with
-   2 iterations the scenario value qualifies only on the last reading and no
-   alert is raised (0/20 per scenario). Demo runs should use 3 or more
-   iterations; the documented 10 is fine.
-3. Detection is deterministic for these scenarios: the P002 trajectory is
-   fixed by the scenario, and random noise only affects the other vitals and
-   patients. The seeds therefore show stability and the absence of false
-   positives rather than a probabilistic rate.
-
-Scope and follow-up
-This measures the merged detection modules directly. The change that calls
-them from the ingestion handler (PR #143) is still in review, so the deployed
-stack does not raise alerts yet. After #143 merges, the same scenario set
-should be re-run through ingest.handler.lambda_handler (or a deployed stack)
-and this row updated if the result differs. SC-3 (alert creation delay) is
-TST-09.
-
-Checks
-$ python -m pytest tests/unit/test_tst08_detection_rate.py -q
-12 passed
-$ python -m pytest tests/unit -q -p no:cacheprovider
-1559 passed
-Committed-identifier scan (CI pattern): no matches
+Stack deletion: sam delete completed successfully; CloudFormation no longer
+finds the stack by name in us-east-1.

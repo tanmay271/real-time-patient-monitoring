@@ -1,12 +1,9 @@
 """Measure SC-2, the emergency detection rate, across an injected scenario set (TST-08).
 
-Each run injects one emergency with the simulator (SIM-02 scenario on P002)
-and passes every reading through the merged detection chain, in arrival order
-per patient:
-
-    validation.validate_batch      (ING-02)
-    debounce.advance_debounce      (ALR-03, which calls ALR-02's rules)
-    alert_store.create_alert       (ALR-04, moto alerts table with GSI1)
+Each simulator batch enters ingest.handler.lambda_handler, the same entry
+point used by the deployed ingestion Lambda. Its writer persists readings,
+advances debounce and creates alerts. Three DynamoDB tables are isolated for
+each run with moto.
 
 A run counts as detected when the expected alert row (P002 and the scenario's
 rule) exists at the end of the run. Every other alert row is a false
@@ -20,7 +17,7 @@ thresholds are educational project settings, not clinical guidance.
 
 Usage:
     python scripts/measure_detection_rate.py
-    python scripts/measure_detection_rate.py --runs 100 --iterations 10
+    python scripts/measure_detection_rate.py --runs 1 --iterations 10
     python scripts/measure_detection_rate.py --sensitivity
 """
 
@@ -28,6 +25,7 @@ import argparse
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import random
 import sys
@@ -41,7 +39,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 import boto3  # noqa: E402
 from moto import mock_aws  # noqa: E402
 
-from ingest import alert_store, config, debounce, validation  # noqa: E402
+from ingest import config, handler  # noqa: E402
 
 TARGET = 0.95  # SC-2 target from docs/architecture.md section 1
 EXPECTED = {
@@ -50,7 +48,7 @@ EXPECTED = {
     "fever": ("P002", "fever"),
 }
 SCENARIOS = list(EXPECTED) + ["normal"]
-START = datetime(2026, 12, 5, 12, 0, 0, tzinfo=UTC)
+START = datetime.now(UTC).replace(microsecond=0)
 INTERVAL_SECONDS = 5
 
 
@@ -62,10 +60,28 @@ def _load_simulator():
     return module
 
 
-def _create_alerts_table(name):
+def _create_tables(name):
     dynamodb = boto3.resource("dynamodb", region_name="us-east-1")
-    return dynamodb.create_table(
-        TableName=name,
+    patients = dynamodb.create_table(
+        TableName=f"{name}-patients",
+        BillingMode="PAY_PER_REQUEST",
+        AttributeDefinitions=[{"AttributeName": "patient_id", "AttributeType": "S"}],
+        KeySchema=[{"AttributeName": "patient_id", "KeyType": "HASH"}],
+    )
+    readings = dynamodb.create_table(
+        TableName=f"{name}-readings",
+        BillingMode="PAY_PER_REQUEST",
+        AttributeDefinitions=[
+            {"AttributeName": "patient_id", "AttributeType": "S"},
+            {"AttributeName": "reading_time", "AttributeType": "S"},
+        ],
+        KeySchema=[
+            {"AttributeName": "patient_id", "KeyType": "HASH"},
+            {"AttributeName": "reading_time", "KeyType": "RANGE"},
+        ],
+    )
+    alerts = dynamodb.create_table(
+        TableName=f"{name}-alerts",
         BillingMode="PAY_PER_REQUEST",
         AttributeDefinitions=[
             {"AttributeName": field, "AttributeType": "S"}
@@ -81,6 +97,13 @@ def _create_alerts_table(name):
             "Projection": {"ProjectionType": "ALL"},
         }],
     )
+    os.environ.update({
+        "PATIENTS_TABLE": patients.name,
+        "READINGS_TABLE": readings.name,
+        "ALERTS_TABLE": alerts.name,
+        "AWS_DEFAULT_REGION": "us-east-1",
+    })
+    return patients, readings, alerts
 
 
 def simulate(simulator, scenario, iterations, seed):
@@ -103,32 +126,24 @@ def simulate(simulator, scenario, iterations, seed):
     return out.getvalue().splitlines(), clock["now"]
 
 
-def detect(batches, now, table):
-    """Run batches through the detection chain; return the alert rows created
-    and, for each, how many of that patient's readings had arrived."""
-    state = {}
-    history = {}
-    episodes = {}
+def detect(batches, table, sender=None):
+    """Invoke production ingestion and record new alert rows after each batch."""
+    if sender is None:
+        sender = lambda body: handler.lambda_handler({"body": body}, None)
     created = []
-    needed = max(config.DEBOUNCE_ABNORMAL_READINGS - 1, 0)
-    for body in batches:
-        readings, errors = validation.validate_batch(body, now=now)
-        if errors:
-            raise RuntimeError(f"simulator produced invalid readings: {errors}")
-        for reading in readings:
-            patient_id = reading["patient_id"]
-            patient = state.setdefault(patient_id, {})
-            previous = history.setdefault(patient_id, [])
-            result = debounce.advance_debounce(patient, reading, previous[:needed])
-            patient.update(result.patient_updates)
-            previous.insert(0, reading)
-            for match in result.eligible_rules:
-                episode = episodes.setdefault((patient_id, match["rule"]), reading["reading_id"])
-                item = alert_store.create_alert(
-                    table, patient_id=patient_id, episode_reading_id=episode, match=match,
-                )
-                if item is not None:
-                    created.append((item, len(previous)))
+    seen = {item["alert_id"] for item in table.scan(ProjectionExpression="alert_id")["Items"]}
+    for position, body in enumerate(batches, 1):
+        with contextlib.redirect_stdout(io.StringIO()):
+            response = sender(body)
+        counts = json.loads(response["body"])
+        if response["statusCode"] != 200 or counts != {
+            "accepted": 3, "rejected": 0, "duplicate": 0, "errors": []
+        }:
+            raise RuntimeError(f"ingestion rejected a simulator batch: {counts}")
+        for item in table.scan().get("Items", []):
+            if item["alert_id"] not in seen:
+                seen.add(item["alert_id"])
+                created.append((item, position))
     return created
 
 
@@ -140,11 +155,12 @@ def run_set(runs, iterations, seed_start=0, scenarios=SCENARIOS):
     for scenario in scenarios:
         stats = {"runs": 0, "detected": 0, "false_positives": 0, "readings_to_alert": [], "severities": {}}
         for offset in range(runs):
-            batches, now = simulate(simulator, scenario, iterations, seed_start + offset)
+            batches, _ = simulate(simulator, scenario, iterations, seed_start + offset)
             counter += 1
-            table = _create_alerts_table(f"tst08-alerts-{counter}")
-            created = detect(batches, now, table)
-            table.delete()
+            tables = _create_tables(f"tst08-{counter}")
+            created = detect(batches, tables[2])
+            for table in tables:
+                table.delete()
             expected = EXPECTED.get(scenario)
             stats["runs"] += 1
             hit = False
@@ -213,7 +229,7 @@ def _sensitivity(runs, seed_start, lengths):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--runs", type=int, default=100, help="runs per scenario (default 100)")
+    parser.add_argument("--runs", type=int, default=1, help="runs per scenario (default 1)")
     parser.add_argument("--iterations", type=int, default=10, help="batches per run (default 10, as in SIM-02)")
     parser.add_argument("--seed-start", type=int, default=0)
     parser.add_argument("--sensitivity", action="store_true",
@@ -230,7 +246,7 @@ def main(argv=None):
         if args.sensitivity:
             print(_sensitivity(min(args.runs, 20), args.seed_start, (2, 3, 4, 5, 20)))
     _, _, rate, false_positives = summarise(results)
-    return 0 if rate >= TARGET else 1
+    return 0 if rate >= TARGET and false_positives == 0 else 1
 
 
 if __name__ == "__main__":
