@@ -6,15 +6,21 @@ import base64
 import binascii
 import time
 
-from ingest import validation, writer
+from ingest import alert_pipeline, validation, writer
 
 
 def table_names():
     """Return the DynamoDB table names configured for ingestion."""
-    return {
+    tables = {
         "patients": os.environ["PATIENTS_TABLE"],
         "readings": os.environ["READINGS_TABLE"],
     }
+
+    alerts_table = os.environ.get("ALERTS_TABLE")
+    if alerts_table:
+        tables["alerts"] = alerts_table
+
+    return tables
 
 
 ROUTE = "POST /readings"
@@ -64,10 +70,34 @@ def lambda_handler(event, context):
         )
         for index, reading in zip(valid_indices, valid_readings):
             try:
-                if writer.write_reading(tables, reading):
+                debounce_result = None
+
+                if "alerts" in tables:
+                    debounce_result = alert_pipeline.prepare_debounce(
+                        tables, reading
+                    )
+                    stored = writer.write_reading(
+                        tables,
+                        reading,
+                        debounce_result.patient_updates,
+                    )
+                else:
+                    stored = writer.write_reading(tables, reading)
+
+                if stored:
                     accepted += 1
                 else:
                     duplicates += 1
+
+                if (
+                    debounce_result is not None
+                    and alert_pipeline.is_current_reading(tables, reading)
+                ):
+                    alert_pipeline.create_eligible_alerts(
+                        tables,
+                        reading,
+                        debounce_result,
+                    )
             except writer.ReadingCollision:
                 errors.append({
                     "index": index,

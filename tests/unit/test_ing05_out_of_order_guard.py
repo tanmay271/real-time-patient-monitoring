@@ -345,6 +345,7 @@ def test_source_uses_conditions_not_read_then_write():
     assert "latest_reading_at" in source and "ConditionExpression" in source
     assert "attribute_not_exists(latest_reading_at)" in source
     assert "latest_reading_at <" in source  # strictly newer
-    assert "get_item" not in source and "GetItem" not in source  # IngestRole has no GetItem
+    # The writer remains condition-based; state reads are isolated in alert_pipeline.
+    assert "get_item" not in source and "GetItem" not in source
     assert "ReturnValues=" not in source
     assert ".scan(" not in source and ".query(" not in source

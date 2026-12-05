@@ -167,11 +167,23 @@ Resources:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
-                Action: dynamodb:PutItem
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:Query
                 Resource: !GetAtt ReadingsTable.Arn
               - Effect: Allow
-                Action: dynamodb:UpdateItem
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
                 Resource: !GetAtt PatientsTable.Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                Resource: !GetAtt AlertsTable.Arn
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub "${AlertsTable.Arn}/index/GSI1"
 
   IngestFunction:
     Type: AWS::Serverless::Function
@@ -184,6 +196,7 @@ Resources:
         Variables:
           PATIENTS_TABLE: !Ref PatientsTable
           READINGS_TABLE: !Ref ReadingsTable
+          ALERTS_TABLE: !Ref AlertsTable
       Events:
         PostReadings:
           Type: HttpApi

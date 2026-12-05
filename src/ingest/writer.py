@@ -112,11 +112,12 @@ def build_reading_item(reading):
     return item
 
 
-def build_patient_update(reading):
-    """Return (UpdateExpression, ExpressionAttributeValues) for patients.
+def build_patient_update(reading, patient_updates=None):
+    """Build the atomic patients-table current-state update.
 
-    Only the latest-reading attributes are set. status, consecutive_abnormal
-    and consecutive_normal belong to the ALR tasks and are never named here.
+    Optional debounce counters are written in the same transaction as the
+    newest reading. Duplicate and late-reading paths cannot apply them because
+    the existing latest_reading_at condition still protects current state.
     """
     values = {
         ":device_id": reading["device_id"],
@@ -128,13 +129,21 @@ def build_patient_update(reading):
         "latest_reading_at = :latest_reading_at",
         "latest_reading_id = :latest_reading_id",
     ]
+
     for field in VITAL_FIELDS:
         values[f":{field}"] = to_decimal(reading[field])
         assignments.append(f"{field} = :{field}")
+
+    if patient_updates is not None:
+        for field in ("consecutive_abnormal", "consecutive_normal"):
+            if field in patient_updates:
+                values[f":{field}"] = to_decimal(patient_updates[field])
+                assignments.append(f"{field} = :{field}")
+
     return "SET " + ", ".join(assignments), values
 
 
-def write_reading(tables, reading):
+def write_reading(tables, reading, patient_updates=None):
     """Atomically store a new reading and advance current state if newer.
 
     `tables` maps "patients" and "readings" to table names. The DynamoDB
@@ -145,7 +154,7 @@ def write_reading(tables, reading):
     """
     db = boto3.resource("dynamodb")
     item = build_reading_item(reading)
-    expression, values = build_patient_update(reading)
+    expression, values = build_patient_update(reading, patient_updates)
     put = {
         "TableName": tables["readings"],
         "Item": item,

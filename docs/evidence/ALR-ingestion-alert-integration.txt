@@ -1,0 +1,87 @@
+Issue #142 — Connect debounce and alert creation to ingestion
+
+Date: 2026-12-05
+Tester: Anoushka Anand
+Region: us-east-1
+Data: Synthetic patient P001 only
+
+## Local verification
+
+Focused integration tests:
+
+python -m pytest tests/unit/test_alr_ingestion_integration.py -v
+
+Result: 3 passed.
+
+Verified:
+
+- two consecutive low-SpO2 readings create one active low_spo2 alert
+- resending the triggering reading reports one duplicate and creates no second alert
+- a late abnormal reading remains accepted as history but does not advance
+  debounce state or create an alert
+
+Focused compatibility and infrastructure tests:
+
+python -m pytest \
+  tests/unit/test_ing01_ingest_skeleton.py \
+  tests/unit/test_ing03_write_readings.py \
+  tests/unit/test_ing05_out_of_order_guard.py \
+  tests/unit/test_alr_ingestion_integration.py
+
+Result: 67 passed.
+
+Full unit suite:
+
+python -m pytest tests/unit
+
+Result: 1550 passed in 73.58 seconds.
+
+SAM validation:
+
+sam validate --lint --template-file infra/template.yaml
+
+Result: infra/template.yaml is a valid SAM Template.
+
+SAM build:
+
+sam build --template-file infra/template.yaml
+
+Result: Build Succeeded.
+
+## Scratch-stack verification
+
+Stack: patient-monitoring-anoushka-alr142
+Region: us-east-1
+The stack was deleted after verification.
+
+The first synthetic low-SpO2 reading returned:
+
+accepted=1, rejected=0, duplicate=0
+
+The second consecutive low-SpO2 reading returned:
+
+accepted=1, rejected=0, duplicate=0
+
+A GSI1 query for P001#low_spo2 with status=active returned exactly one alert.
+The alert had rule=low_spo2, severity=critical and status=active.
+
+The patients-table item contained:
+
+consecutive_abnormal=2
+consecutive_normal=0
+latest_reading_id=r-22222222222222222222222222222222
+
+Resending the second reading returned:
+
+accepted=0, rejected=0, duplicate=1
+
+Repeating the GSI1 count query after the duplicate still returned 1.
+
+## Teardown
+
+sam delete completed successfully.
+
+CloudFormation recorded DELETE_COMPLETE for the stack and its managed
+resources, including PatientsTable, ReadingsTable, AlertsTable,
+IngestFunction, IngestRole, both log groups, API resources, Cognito resources,
+S3 resources and the CloudFront distribution.

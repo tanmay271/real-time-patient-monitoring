@@ -164,6 +164,7 @@ def test_function_environment_references_both_tables():
     assert _function_properties()["Environment"]["Variables"] == {
         "PATIENTS_TABLE": {"Ref": "PatientsTable"},
         "READINGS_TABLE": {"Ref": "ReadingsTable"},
+        "ALERTS_TABLE": {"Ref": "AlertsTable"},
     }
 
 
@@ -219,8 +220,30 @@ def test_role_inline_policy_grants_exactly_the_ingest_table_actions():
                 json.dumps({"Fn::GetAtt": "ReadingsTable.Arn"}),
             ),
             (
+                "dynamodb:Query",
+                json.dumps({"Fn::GetAtt": "ReadingsTable.Arn"}),
+            ),
+            (
+                "dynamodb:GetItem",
+                json.dumps({"Fn::GetAtt": "PatientsTable.Arn"}),
+            ),
+            (
                 "dynamodb:UpdateItem",
                 json.dumps({"Fn::GetAtt": "PatientsTable.Arn"}),
+            ),
+            (
+                "dynamodb:GetItem",
+                json.dumps({"Fn::GetAtt": "AlertsTable.Arn"}),
+            ),
+            (
+                "dynamodb:PutItem",
+                json.dumps({"Fn::GetAtt": "AlertsTable.Arn"}),
+            ),
+            (
+                "dynamodb:Query",
+                json.dumps({
+                    "Fn::Sub": "${AlertsTable.Arn}/index/GSI1"
+                }),
             ),
         ]
     )
