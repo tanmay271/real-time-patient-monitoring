@@ -11,10 +11,13 @@ from ingest import validation, writer
 
 def table_names():
     """Return the DynamoDB table names configured for ingestion."""
-    return {
+    tables = {
         "patients": os.environ["PATIENTS_TABLE"],
         "readings": os.environ["READINGS_TABLE"],
     }
+    if os.environ.get("ALERTS_TABLE"):
+        tables["alerts"] = os.environ["ALERTS_TABLE"]
+    return tables
 
 
 ROUTE = "POST /readings"

@@ -23,6 +23,8 @@ This table stores one current-state item for each synthetic patient.
 | `status` | `S` | Current project status derived from the latest reading and alert evaluation. |
 | `consecutive_abnormal` | `N` | Count of consecutive readings qualifying as abnormal for debounce tracking. |
 | `consecutive_normal` | `N` | Count of consecutive readings qualifying as normal for debounce tracking. |
+| `open_alert_ids` | `M` | Alert IDs by rule for episodes still active or acknowledged. |
+| `emitted_episode_rules` | `M` | Alert IDs by rule already emitted during the current uninterrupted abnormal streak. Cleared by a normal reading. |
 
 Example item:
 

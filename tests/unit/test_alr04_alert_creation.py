@@ -100,6 +100,12 @@ def test_gsi_suppression_matches_both_patient_and_rule(ingest_modules, alerts_ta
     assert _create(ingest_modules, alerts_table, match={"rule": "fever", "severity": "critical"})
 
 
+def test_acknowledged_alert_still_suppresses_a_second_open_row(ingest_modules, alerts_table):
+    first = _create(ingest_modules, alerts_table)
+    _set_status(alerts_table, first, "acknowledged")
+    assert _create(ingest_modules, alerts_table, SECOND_READING) is None
+
+
 @pytest.mark.parametrize("status", ["active", "acknowledged", "resolved"])
 def test_stale_index_cannot_duplicate_or_overwrite_an_episode(ingest_modules, alerts_table, monkeypatch, status):
     created = _create(ingest_modules, alerts_table)

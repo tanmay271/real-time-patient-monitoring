@@ -143,6 +143,11 @@ def write_reading(tables, reading):
     at that key is rejected. A late reading is retained without moving the
     patient state backward. Other write failures leave neither item changed.
     """
+    if "alerts" in tables:
+        from ingest import integrated_writer
+
+        return integrated_writer.write_reading(tables, reading)
+
     db = boto3.resource("dynamodb")
     item = build_reading_item(reading)
     expression, values = build_patient_update(reading)
