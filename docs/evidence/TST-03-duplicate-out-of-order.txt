@@ -1,0 +1,32 @@
+TST-03 — Duplicate and out-of-order tests with count assertions
+
+Date: 2026-12-05
+Test type: Unit acceptance test using moto
+AWS calls: None
+Synthetic patient: P001
+
+Prerequisites
+
+ING-04, ING-05, and the ALR-05 ingestion lifecycle repair are present.
+The tests run against the production POST /readings handler and three mocked
+DynamoDB tables.
+
+Command
+
+C:\Users\tanma\AppData\Local\Python\pythoncore-3.13-64\python.exe -m pytest tests/unit/test_tst03_duplicate_out_of_order.py -q -p no:cacheprovider
+
+Expected and observed
+
+1. Two consecutive low-SpO2 readings create exactly one active alert.
+2. Resending the second reading reports accepted=0, rejected=0, duplicate=1.
+3. The retry leaves one stored row for that reading ID, one alert, and the
+   patient item unchanged.
+4. Submitting a newer reading, then an older one in separate requests, reports
+   accepted=1, rejected=0, duplicate=0 for each request.
+5. Both readings remain in history. The latest patient reading, vital value,
+   status, and normal counter do not regress.
+
+Result
+
+2 tests passed in 2.27 seconds. SAM template validation passed. The full unit
+suite is checked by GitHub CI on the pushed PR head.
