@@ -127,8 +127,9 @@ def test_pause_after_beyond_the_run_never_pauses():
         ["--pause-device", "DEV-P002-01", "--pause-after", "-1"],
         ["--pause-device", "DEV-P002-01", "--pause-after", "two"],
         ["--pause-after", "2"],
+        ["--pause-after", "0"],
     ],
-    ids=["unknown-device", "patient-id-not-device", "negative", "not-a-number", "after-without-device"],
+    ids=["unknown-device", "patient-id-not-device", "negative", "not-a-number", "after-without-device", "zero-after-without-device"],
 )
 def test_invalid_pause_options_are_rejected_with_a_usage_error(args):
     result = _cli("--iterations", "1", *args)

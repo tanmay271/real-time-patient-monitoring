@@ -41,6 +41,9 @@ device filter inverted                            9 failed
 negative --pause-after allowed                    1 failed
 restored file                                     17 passed
 
+Follow-up: the explicit `--pause-after 0` without `--pause-device` case now
+returns usage error 2 as documented. The focused suite passes 18 tests.
+
 5. Scope
 No AWS deployment and no template change. The full simulator README with
 every command is SIM-05; README.md gains one "Pause one device" example.

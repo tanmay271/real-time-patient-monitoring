@@ -115,12 +115,13 @@ def main(argv=None) -> None:
     parser.add_argument(
         "--pause-after",
         type=_non_negative_int,
-        default=0,
+        default=None,
         help="batches sent with every device before --pause-device stops (default 0)",
     )
     args = parser.parse_args(argv)
-    if args.pause_after and not args.pause_device:
+    if args.pause_after is not None and not args.pause_device:
         parser.error("--pause-after needs --pause-device")
+    pause_after = args.pause_after or 0
 
     target = SCENARIO_TARGETS.get(args.scenario)
     for iteration in range(args.iterations):
@@ -132,8 +133,8 @@ def main(argv=None) -> None:
             value = baseline + (threshold - baseline) * (iteration + 1) / args.iterations
             reading[field] = round(value, 1) if field == "temperature_c" else round(value)
 
-        if args.pause_device and iteration >= args.pause_after:
-            if iteration == args.pause_after:
+        if args.pause_device and iteration >= pause_after:
+            if iteration == pause_after:
                 print(
                     f"{args.pause_device} paused from batch {iteration + 1}; "
                     "the other devices continue.",
