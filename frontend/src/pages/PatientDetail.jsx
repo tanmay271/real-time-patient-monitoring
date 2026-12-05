@@ -27,7 +27,7 @@ export default function PatientDetail({ apiBaseUrl, getIdToken }) {
   const failed = failedPatientId === patientId;
 
   return (
-    <section aria-label="Patient detail">
+    <section aria-label="Patient detail" className="patient-detail">
       <label htmlFor="trend-patient">Patient</label>{" "}
       <select
         id="trend-patient"
@@ -47,9 +47,13 @@ export default function PatientDetail({ apiBaseUrl, getIdToken }) {
       )}
       {!failed && readings === null && <p role="status">Loading patient readings.</p>}
       {!failed && readings?.length === 0 && <p role="status">No readings for this patient.</p>}
-      {readings?.length > 0 && toTrendCharts(readings, patientId).charts.map((chart) => (
-        <TrendChart key={chart.key} chart={chart} />
-      ))}
+      {readings?.length > 0 && (
+        <div className="trend-charts">
+          {toTrendCharts(readings, patientId).charts.map((chart) => (
+            <TrendChart key={chart.key} chart={chart} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }

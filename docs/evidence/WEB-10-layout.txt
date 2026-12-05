@@ -1,0 +1,70 @@
+WEB-10 - layout verified at presentation laptop and projector resolution
+Date: 2026-12-05. Synthetic data only; no AWS calls.
+
+1. What changed
+- frontend/src/styles.css (new, imported by main.jsx): 18px base text, page
+  capped at 1600px, patient cards in one grid row, alerts table full width,
+  trend charts in a fixed 2 x 2 grid (one column below 900px), visible focus
+  outline. Cards narrower than 1300px get slightly smaller text and put the
+  reading time on its own line.
+- App.jsx: the signed-in line and Sign out sit on the heading line; the order
+  is patients, active alerts, then trend charts, so patients and alerts share
+  the first screen. App accepts an optional apiBaseUrl prop (defaults to
+  VITE_API_BASE_URL as before) so the preview can supply a fake one.
+- Class hooks only on PatientDetail (patient-detail, trend-charts) and
+  AlertPanel (alert-panel); no behaviour change.
+- layout-preview.html + src/preview/: development-only page that renders the
+  real App with a stand-in sign-in session and a stand-in API (synthetic
+  P001 normal, P002 falling oxygen and critical, P003 fever and disconnected,
+  four active alerts). Every request outside https://layout-preview.invalid
+  is refused.
+
+2. Measurements (layout-preview.html, Chromium, browser zoom 100 %)
+Checked: horizontal scroll; heading and session bar on one line; three cards
+in one row; whether the whole active-alerts table fits the first screen;
+charts per row; smallest text; any card value, table cell (except the
+Acknowledge cells: those buttons measured 32 px, one line, at 1024 x 768), heading or
+session line that wraps onto a second line.
+
+viewport    h-scroll  header 1 line  cards 1 row  card px  alerts end  on 1st screen  charts/row  chart px  smallest text  wrapped
+1024x768    no        yes            yes          312      687         yes            2           475       15.3px (footer)  none
+1280x720    no        yes            yes          398      687         yes            2           603       15.3px (footer)  none
+1280x800    no        yes            yes          398      687         yes            2           603       15.3px (footer)  none
+1366x768    no        yes            yes          426      687         yes            2           646       15.3px (footer)  none
+1920x1080   no        yes            yes          509      687         yes            2           771       15.3px (footer)  none
+
+Body text is 18px, and card text is 16.2px below 1300px wide. The 15.3px
+minimum is the footer disclaimer.
+
+Before: main had no stylesheet, and App rendered the alerts panel after all
+four trend charts, below the first screen. Problems found in earlier drafts
+of this stylesheet and fixed here: at 1366x768 the alerts ended at 791px, off
+the first screen; the session line took two extra lines; at 1920 wide the
+four charts split 3 + 1; and at 1024 wide the reading time broke as
+"2026-12-" / "05T17:16:11Z".
+
+At 1024x768, P002's trend view shows SpO2 stepping from 97 down to 88 and
+heart rate rising, with readable axes in each 475px chart.
+
+3. Production build (Node 20.11.1)
+$ npm run build
+dist/index.html, dist/assets/index-*.css (2.51 kB), dist/assets/index-*.js
+"layout-preview", "previewFetch", "operator@example.test" in the built JS: 0 matches
+(The existing "chunk larger than 500 kB" warning is unchanged by this task.)
+
+4. Checks
+$ python -m pytest tests/unit/test_web10_layout.py -q
+16 passed
+$ python -m pytest tests/unit -q -p no:cacheprovider
+1563 passed
+Committed-identifier scan (CI pattern): no matches
+
+5. Still to do on the real hardware (WEB-10 says "checked on the actual
+presentation hardware, because a projector is not a laptop screen")
+- [ ] Open the deployed dashboard (CloudFront URL) on the presentation laptop
+      while it is connected to the classroom projector
+- [ ] Note the projector resolution and set browser zoom to 100 %
+- [ ] Patients and active alerts readable from the back of the room
+- [ ] Warning and critical distinguishable on the projector (icons + text)
+- [ ] Falling-oxygen trend visibly downward on the projector
+- [ ] Add the resolution, date and who checked to this file

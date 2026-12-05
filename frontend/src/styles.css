@@ -1,0 +1,227 @@
+/*
+ * Dashboard layout for the presentation laptop and the classroom projector
+ * (WEB-10). Targets: 1024x768 (XGA projector) up to 1920x1080, with no
+ * horizontal scrolling and text large enough to read from the back of a room.
+ * Status is still shown by text and icon, never by colour alone (WEB-03).
+ */
+
+:root {
+  color-scheme: light;
+  --text: #111827;
+  --muted: #374151;
+  --border: #4b5563;
+  --surface: #ffffff;
+  --panel: #f3f4f6;
+  --focus: #1d4ed8;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 112.5%; /* 18px: readable on a projector */
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--surface);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  position: relative;
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 0.75rem 1.25rem 1.5rem;
+}
+
+/* Signed-in user and sign-out on the heading line, not two lines below it. */
+.session-bar {
+  position: absolute;
+  top: 0.75rem;
+  right: 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.session-bar p {
+  margin: 0;
+}
+
+h1 {
+  width: fit-content;
+  font-size: 1.75rem;
+  margin: 0 0 0.5rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+  margin: 0 0 0.5rem;
+}
+
+button,
+select {
+  font: inherit;
+  padding: 0.3rem 0.8rem;
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* --- patient overview: one row of three cards from 1024px up --- */
+
+.patient-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.patient-overview > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.patient-card {
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.75rem 0.5rem;
+  background: var(--panel);
+  min-width: 0;
+}
+
+.patient-card h2 {
+  font-size: 1.5rem;
+  margin-bottom: 0.2rem;
+}
+
+.patient-card dl {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  line-height: 1.3;
+}
+
+.patient-card dl > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 45%) 1fr;
+  gap: 0.5rem;
+}
+
+.patient-card dt {
+  color: var(--muted);
+}
+
+.patient-card dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.patient-card time {
+  white-space: nowrap;
+}
+
+/* Narrower cards (projectors at 1024 or 1280 wide): slightly smaller card
+   text, and the reading time on its own line so it never breaks mid-value. */
+@media (max-width: 1300px) {
+  .patient-card {
+    font-size: 0.9rem;
+  }
+
+  .patient-card dl > div {
+    grid-template-columns: 50% 1fr;
+  }
+
+  .patient-card dl > div:has(time) {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* --- patient detail: trend charts two per row on a laptop or projector --- */
+
+.patient-detail {
+  margin: 1rem 0;
+}
+
+/* Always a 2 x 2 grid on a laptop or projector, so the four charts never
+   split 3 + 1; one column only on narrow windows. */
+.trend-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.trend-charts figure {
+  margin: 0;
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem;
+  min-width: 0;
+}
+
+.trend-charts figcaption {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+/* --- alerts --- */
+
+.alert-panel {
+  margin: 0.25rem 0 1rem;
+}
+
+.alert-panel table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.alert-panel caption {
+  text-align: left;
+  color: var(--muted);
+  padding-bottom: 0.25rem;
+}
+
+.alert-panel th,
+.alert-panel td {
+  border: 1px solid var(--border);
+  padding: 0.2rem 0.6rem;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.alert-panel th {
+  background: var(--panel);
+}
+
+.alert-panel td button {
+  padding: 0.1rem 0.6rem;
+}
+
+@media (max-width: 900px) {
+  .trend-charts {
+    grid-template-columns: 1fr;
+  }
+}
+
+footer {
+  margin-top: 1.5rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.85rem;
+}

@@ -81,6 +81,22 @@ npm run build
 npm run preview
 ```
 
+## Layout check for the presentation (`WEB-10`)
+
+The dashboard is laid out for the presentation laptop and a projector: three
+patient cards in one row, the active alerts below them, then the four trend
+charts in a 2 x 2 grid. It works from 1024 x 768 to 1920 x 1080 without
+horizontal scrolling.
+
+To check the layout without a stack or a sign-in, run `npm run dev` and open
+`http://localhost:5173/layout-preview.html`. That page renders the real
+dashboard with synthetic data and a stand-in sign-in session; it makes no
+network requests and is not part of `npm run build`.
+
+Before the demo, open the deployed dashboard on the presentation laptop,
+connected to the projector. Check it at the projector's resolution with
+browser zoom at 100 %.
+
 ## Publish through CloudFront (`WEB-09`)
 
 Use Node 20 and the AWS CLI profile for the deployed stack. Run this from the
