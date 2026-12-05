@@ -6,6 +6,8 @@ reaches DynamoDB goes through decimal.Decimal; a float is a bug and is refused.
 
 from datetime import datetime, timezone
 from decimal import Decimal
+import random
+import time
 
 import boto3
 from botocore.exceptions import ClientError
@@ -19,6 +21,26 @@ VITAL_FIELDS = ("heart_rate", "spo2", "temperature_c", "systolic_bp", "diastolic
 
 class ReadingCollision(Exception):
     """A different reading already occupies this patient's timestamp."""
+
+
+def _transact_with_retry(db, put, update):
+    """Retry only transaction conflicts, with bounded jittered backoff."""
+    delays_ms = (0, 25, 50, 100)
+    for delay_ms in delays_ms:
+        if delay_ms:
+            time.sleep(random.randint(delay_ms // 2, delay_ms) / 1000)
+        try:
+            return db.meta.client.transact_write_items(
+                TransactItems=[{"Put": put}, {"Update": update}]
+            )
+        except ClientError as exc:
+            reasons = exc.response.get("CancellationReasons", [])
+            conflict = (
+                exc.response.get("Error", {}).get("Code") == "TransactionCanceledException"
+                and any(reason.get("Code") == "TransactionConflict" for reason in reasons)
+            )
+            if not conflict or delay_ms == delays_ms[-1]:
+                raise
 
 
 def to_decimal(value):
@@ -109,9 +131,7 @@ def write_reading(tables, reading):
         "ExpressionAttributeValues": values,
     }
     try:
-        db.meta.client.transact_write_items(
-            TransactItems=[{"Put": put}, {"Update": update}]
-        )
+        _transact_with_retry(db, put, update)
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") != "TransactionCanceledException":
             raise

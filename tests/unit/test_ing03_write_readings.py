@@ -332,6 +332,70 @@ def test_exact_retry_counts_duplicate_without_rewriting_history(modules, aws):
     assert patient_item(aws, "P001")["heart_rate"] == 72
 
 
+def test_transaction_conflict_retries_and_keeps_newest_state(modules, aws, monkeypatch):
+    _, writer = modules
+    resource = boto3.resource("dynamodb", region_name="us-east-1")
+    attempts = []
+    waits = []
+
+    class Client:
+        def transact_write_items(self, **kwargs):
+            attempts.append(kwargs)
+            if len(attempts) == 1:
+                raise ClientError({
+                    "Error": {"Code": "TransactionCanceledException", "Message": "conflict"},
+                    "CancellationReasons": [
+                        {"Code": "None"}, {"Code": "TransactionConflict"},
+                    ],
+                }, "TransactWriteItems")
+            return resource.meta.client.transact_write_items(**kwargs)
+
+    class Resource:
+        def __init__(self):
+            self.meta = type("Meta", (), {"client": Client()})()
+
+        def Table(self, name):
+            return resource.Table(name)
+
+    monkeypatch.setattr(writer.boto3, "resource", lambda *args, **kwargs: Resource())
+    monkeypatch.setattr(writer.time, "sleep", waits.append)
+    reading = make_reading(0, "P001", heart_rate=91)
+    response = post(modules, reading)
+    assert json.loads(response["body"])["accepted"] == 1
+    assert len(attempts) == 2
+    assert len(waits) == 1 and 0 < waits[0] <= 0.025
+    assert readings_items(aws)[0]["reading_id"] == reading["reading_id"]
+    assert patient_item(aws, "P001")["heart_rate"] == 91
+
+
+def test_transaction_conflict_retry_is_bounded(modules, aws, monkeypatch):
+    _, writer = modules
+    attempts = []
+    waits = []
+
+    class Client:
+        def transact_write_items(self, **kwargs):
+            attempts.append(kwargs)
+            raise ClientError({
+                "Error": {"Code": "TransactionCanceledException", "Message": "conflict"},
+                "CancellationReasons": [
+                    {"Code": "None"}, {"Code": "TransactionConflict"},
+                ],
+            }, "TransactWriteItems")
+
+    class Resource:
+        def __init__(self):
+            self.meta = type("Meta", (), {"client": Client()})()
+
+    monkeypatch.setattr(writer.boto3, "resource", lambda *args, **kwargs: Resource())
+    monkeypatch.setattr(writer.time, "sleep", waits.append)
+    response = post(modules, make_reading(0, "P001"))
+    assert_internal_error(response)
+    assert len(attempts) == 4 and len(waits) == 3
+    assert readings_items(aws) == []
+    assert patient_item(aws, "P001") is None
+
+
 def test_older_reading_stays_in_history_without_regressing_patient(modules, aws):
     newer = make_reading(0, "P001", heart_rate=90)
     older = make_reading(1, "P001", heart_rate=60)

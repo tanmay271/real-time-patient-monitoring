@@ -25,6 +25,7 @@ This API uses only synthetic data. Patient IDs are invented and limited to `P001
 |---|---|---|---|
 | `INVALID_BATCH` | 400 envelope | `POST /readings` | request body is not valid JSON, `readings` is missing or not an array, or array length is outside 1–50 |
 | `INVALID_READING` | 200 body, per-item in `errors[]` (not an envelope code) | `POST /readings` | one reading in an otherwise-valid batch fails a field type, range, format, or enum check, including violating the invariant `diastolic_bp < systolic_bp` (i.e. `diastolic_bp >= systolic_bp`) |
+| `READING_TIME_CONFLICT` | 200 body, per-item in `errors[]` (not an envelope code) | `POST /readings` | a different reading already occupies the same patient and second in history |
 | `INVALID_QUERY_PARAM` | 400 envelope | `GET /patients/{patient_id}/readings`, `GET /alerts` | bad `limit`, bad `start`/`end`, or unrecognized `status` value |
 | `INVALID_ACTION` | 400 envelope | `PATCH /alerts/{alert_id}` | `action` is missing or is not `acknowledge`/`resolve` |
 | `INVALID_ALERT_TRANSITION` | 400 envelope | `PATCH /alerts/{alert_id}` | `acknowledge` is used on a non-`active` alert, or `resolve` is used on a non-`acknowledged` alert |
@@ -33,7 +34,7 @@ This API uses only synthetic data. Patient IDs are invented and limited to `P001
 | `NOT_FOUND` | 404 envelope | `GET /patients/{patient_id}/readings`, `PATCH /alerts/{alert_id}` | unknown `patient_id` or `alert_id` |
 | `INTERNAL_ERROR` | 500 envelope | any route | unexpected failure |
 
-`INVALID_READING` is the one code in this list that never appears in the `{error:{...}}` envelope. It appears inside a 200 success response, once per failed reading.
+`INVALID_READING` and `READING_TIME_CONFLICT` appear only in a 200 response's per-reading `errors[]`, not in the `{error:{...}}` envelope.
 
 ## `connection_state`
 
