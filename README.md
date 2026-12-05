@@ -83,6 +83,18 @@ python simulator/simulator.py --scenario falling_oxygen \
                               --api-url "$API_URL"
 ```
 
+**Pause one device (disconnected-device demo):**
+
+```bash
+python simulator/simulator.py --scenario normal --iterations 12 \
+                              --pause-device DEV-P002-01 --pause-after 2 \
+                              --api-url "$API_URL"
+```
+
+`DEV-P002-01` sends two batches, then stops; `P001` and `P003` keep sending.
+At the default 5 s interval, `P002` shows `delayed` after 15 s without a
+reading and `disconnected` after 30 s.
+
 **Run the dashboard:**
 
 ```bash

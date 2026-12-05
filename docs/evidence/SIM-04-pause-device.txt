@@ -1,0 +1,46 @@
+SIM-04 - --pause-device option: one device stops, others continue
+Date: 2026-12-05. Synthetic data only.
+
+1. Checks (local)
+$ python -m pytest tests/unit/test_sim04_pause_device.py -q
+17 passed
+$ python -m pytest tests/unit -q -p no:cacheprovider
+1564 passed
+$ sam validate --lint -t infra/template.yaml
+infra/template.yaml is a valid SAM Template (template unchanged)
+Committed-identifier scan (CI pattern): no matches
+
+2. Sample run (stdout mode, no AWS)
+$ python simulator/simulator.py --iterations 3 --interval 0 \
+      --pause-device DEV-P002-01 --pause-after 1
+stderr: DEV-P002-01 paused from batch 2; the other devices continue.
+batch 1 devices: DEV-P001-01, DEV-P002-01, DEV-P003-01
+batch 2 devices: DEV-P001-01, DEV-P003-01
+batch 3 devices: DEV-P001-01, DEV-P003-01
+
+$ python simulator/simulator.py --pause-device P002
+simulator.py: error: argument --pause-device: invalid choice: 'P002'
+(choose from 'DEV-P001-01', 'DEV-P002-01', 'DEV-P003-01')   [exit 2]
+
+3. Acceptance: disconnected within the window, others keep updating
+Simulator run in-process with a fake clock, 5 s interval, 12 batches,
+--pause-device DEV-P002-01 --pause-after 2. State derived at each send with
+src/api/connection_state.derive_connection_state (the API's own function):
+  seconds since P002's last reading   P002 state     P001 / P003
+  5                                   connected      connected
+  10                                  connected      connected
+  15 to 30                            delayed        connected
+  35 to 50                            disconnected   connected
+P002 never returns to an earlier state; P001 and P003 send a new reading ID
+with a later timestamp in every batch.
+
+4. Mutation check (temporary edits to simulator.py, restored afterwards)
+pause from iteration > N instead of >= N          8 failed
+device filter inverted                            9 failed
+--pause-after without --pause-device allowed      1 failed
+negative --pause-after allowed                    1 failed
+restored file                                     17 passed
+
+5. Scope
+No AWS deployment and no template change. The full simulator README with
+every command is SIM-05; README.md gains one "Pause one device" example.
