@@ -1,0 +1,79 @@
+TST-04 evidence: disconnected-device test (SC-5)
+Register row: UNIT-06 in tests/test-plan.md
+Captured: 2026-12-05 (UTC)
+Tester: Tanmay (not an author of SIM-04 or API-03)
+Code under test: simulator/simulator.py --pause-device (SIM-04),
+src/ingest/handler.py, src/api/handler.py and src/api/connection_state.py
+(API-03) at main fe5541d
+Python 3.13.17, DynamoDB mocked with moto (tables and GSI as in
+infra/template.yaml); no AWS calls, synthetic data only
+
+$ python -m pytest tests/unit/test_tst04_disconnected_device.py -q
+12 passed in 6.38s
+
+Method
+------
+Each case runs the real simulator in-process on a fake clock with
+--pause-device DEV-P003-01 --pause-after 2 --interval 5, so P003 sends
+batches 1 and 2 and then stops while P001 and P002 keep sending. Every
+batch is posted to the production ingestion handler. GET /patients is then
+answered by the production API handler with a fixed read time, which is the
+only way connection_state can be observed: docs/api.md section
+"connection_state" states it is derived at read time and never stored.
+
+The connection thresholds are educational project settings, not clinical
+guidance.
+
+Observed behaviour
+------------------
+1. Paused device, others unaffected. After 10 batches (last batch at
+   START + 45 s) and reading at that same moment:
+     P001  latest_reading_at START+45s  connected
+     P002  latest_reading_at START+45s  connected
+     P003  latest_reading_at START+5s   disconnected
+   The paused device's last accepted reading stays at batch 2.
+
+2. Documented boundaries. With all three devices last reporting at the same
+   moment, the read time was moved forward and each value checked:
+     +0 s    connected
+     +14 s   connected
+     +15 s   delayed
+     +30 s   delayed
+     +31 s   disconnected
+     +120 s  disconnected
+   This matches docs/api.md: < 15 s connected, 15-30 s delayed,
+   > 30 s disconnected.
+
+3. Reading history. The readings table holds 2 rows for P003 and 10 rows
+   each for P001 and P002, queried by patient_id. No Scan is used.
+
+4. Ingestion counts. Batches 1 and 2 returned
+   accepted=3 rejected=0 duplicate=0 errors=[]; batches 3 to 6 returned
+   accepted=2 rejected=0 duplicate=0 errors=[]. A stopped device produces
+   smaller batches, not rejected readings.
+
+5. Derived, not stored. The stored P003 row has no connection_state
+   attribute. The same stored row read at two different times returns
+   disconnected and connected respectively.
+
+6. Recovery. After P003 sends one more reading, GET /patients reports it as
+   connected again with the new latest_reading_at, so the case is a
+   repeatable pass rather than a one-way transition.
+
+Regression check
+----------------
+With the connected boundary widened from 15 s to 20 s and the delayed
+boundary from 30 s to 40 s in src/api/connection_state.py, 5 of the 12 cases
+failed, including both boundary cases and the main disconnected-device case.
+The source was restored before committing.
+
+Result
+------
+PASS. SC-5's disconnected-device case behaves as documented: one device
+stopping moves only that patient to delayed and then disconnected at the
+documented boundaries, the other two devices are unaffected, and the state
+is derived at read time.
+
+Not covered here (needs a deployed stack, to be added as an Integration row):
+the same pause run against the live HTTP API and the dashboard's rendering of
+the three states, which is WEB-08's surface.
