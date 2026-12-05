@@ -184,6 +184,7 @@ def test_duplicate_is_counted_without_second_write_or_state_update(handler, aws)
     }
 
     assert len(history(aws)) == 2
+    assert sum(item["reading_id"] == reading["reading_id"] for item in history(aws)) == 1
     assert patient(aws) == state_after_first_request
     assert alerts(aws) == alerts_after_first_request
 
