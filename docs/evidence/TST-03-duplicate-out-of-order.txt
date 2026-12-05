@@ -1,0 +1,55 @@
+TST-03 — Duplicate and out-of-order tests with count assertions
+
+Date: 2026-12-05
+Tester: Anoushka Anand
+Test type: Unit acceptance test using moto
+AWS calls: None
+Synthetic patient: P001
+
+Prerequisites
+
+ING-04 idempotent writes and ING-05 out-of-order protection are merged.
+Development dependencies are installed in the project virtual environment.
+
+Command
+
+python -m pytest tests/unit/test_tst03_duplicate_out_of_order.py -v
+
+Expected
+
+1. The first submission of a reading reports accepted=1, rejected=0,
+   duplicate=0.
+2. Resubmitting the identical reading reports accepted=0, rejected=0,
+   duplicate=1.
+3. The duplicate leaves exactly one history item and does not modify current
+   patient state.
+4. Submitting a newer reading before an older reading reports accepted=2,
+   rejected=0, duplicate=0.
+5. Both reverse-ordered readings remain in history.
+6. The older reading does not replace the newer patient state.
+
+Actual
+
+2 tests passed in 0.79 seconds.
+
+The duplicate submission produced one stored reading and one duplicate count
+without changing the patient item. The reverse-timestamp submission retained
+both readings while latest_reading_id, latest_reading_at, and heart_rate
+remained on the newer reading.
+
+Repository verification
+
+python -m pytest tests/unit
+-> 1549 passed in 74.53 seconds
+
+AWS_PROFILE=patient-monitoring AWS_DEFAULT_REGION=us-east-1 \
+sam validate --lint --template-file infra/template.yaml
+-> infra/template.yaml is a valid SAM Template
+
+Known blocker
+
+The architecture also states that a duplicate must create no second alert.
+This cannot yet be tested meaningfully through ingestion because the production
+ingestion handler does not call alert_store.create_alert() or use ALERTS_TABLE.
+Testing an unchanged empty alerts table would not demonstrate duplicate-alert
+suppression. This gap was reported on Issue #62 and is not hidden by this test.
