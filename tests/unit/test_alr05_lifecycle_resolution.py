@@ -154,16 +154,10 @@ def test_stale_index_hit_does_not_overwrite_a_changed_row(modules, alerts_table,
         ExpressionAttributeValues={":s": "resolved", ":at": "2026-11-17T15:00:00Z"},
     )
     key = {"alert_id": created["alert_id"]}
-    real_client = alerts_table.meta.client
-    real_paginator = real_client.get_paginator
-
-    class StalePaginator:
-        def paginate(self, **kwargs):
-            return [{"Items": [key]}]
-
-    monkeypatch.setattr(real_client, "get_paginator", lambda name: StalePaginator())
+    real_query = alerts_table.query
+    monkeypatch.setattr(alerts_table, "query", lambda **kwargs: {"Items": [key]})
     assert modules[0].resolve_patient_alerts(alerts_table, "P002") == []
-    monkeypatch.setattr(real_client, "get_paginator", real_paginator)
+    monkeypatch.setattr(alerts_table, "query", real_query)
     assert _row(alerts_table, created)["resolved_at"] == "2026-11-17T15:00:00Z"
 
 

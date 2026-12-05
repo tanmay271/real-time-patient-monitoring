@@ -9,14 +9,18 @@ from ingest.alerts import RULES
 
 
 def _query_alert_keys(table, patient_rule, status):
-    pages = table.meta.client.get_paginator("query").paginate(
-        TableName=table.name,
-        IndexName="GSI1",
-        KeyConditionExpression=Key("patient_rule").eq(patient_rule) & Key("status").eq(status),
-        ProjectionExpression="alert_id",
-    )
-    for page in pages:
-        yield from page["Items"]
+    query = {
+        "IndexName": "GSI1",
+        "KeyConditionExpression": Key("patient_rule").eq(patient_rule) & Key("status").eq(status),
+        "ProjectionExpression": "alert_id",
+    }
+    while True:
+        page = table.query(**query)
+        yield from page.get("Items", [])
+        last_key = page.get("LastEvaluatedKey")
+        if not last_key:
+            return
+        query["ExclusiveStartKey"] = last_key
 
 
 def _has_active_alert(table, patient_rule):
