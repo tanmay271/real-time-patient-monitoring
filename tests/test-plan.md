@@ -66,6 +66,7 @@ Performance tests record latency, throughput, capacity, and other measured syste
 
 | ID | Prerequisites | Command/Action | Expected | Actual | Date | Tester | Evidence link |
 |---|---|---|---|---|---|---|---|
+| PERF-SC2 | ALR-02, ALR-03, ALR-04 and SIM-02 merged; dev requirements installed. | `python scripts/measure_detection_rate.py --runs 100 --sensitivity` | At least 95 % of injected emergencies (falling_oxygen, high_heart_rate, fever on P002) raise the expected alert; no alert on normal runs. | 300 of 300 detected (100.0 %); 0 false-positive alert rows in 400 runs. Measured on the merged modules with moto; re-run through the handler after PR #143. Findings on severity and minimum run length in the evidence file. | 2026-12-05 | S-Muaz | `docs/evidence/TST-08-detection-rate.txt` |
 
 ## Demo
 
