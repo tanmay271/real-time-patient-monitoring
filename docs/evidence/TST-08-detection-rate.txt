@@ -1,0 +1,65 @@
+TST-08 evidence: SC-2 emergency detection across the fixed SIM-02 scenario set
+Register row: PERF-SC2 in tests/test-plan.md
+Captured: 2026-12-05 (UTC)
+Tester: Tanmay, an independent reviewer of this measurement who did not
+write SIM-02 or the ALR-02 rule evaluator.
+Code base: main 9a9f4e6 plus this PR's measurement changes.
+All records are synthetic. Thresholds are educational project settings.
+
+Method
+- The set is falling_oxygen, high_heart_rate and fever, each injected on
+  P002 for 10 simulator batches at five-second simulated intervals. A normal
+  run checks for false-positive alerts. Each batch has readings for P001,
+  P002 and P003.
+- The local measurement calls ingest.handler.lambda_handler for each batch.
+  The production writer writes readings, advances debounce and stores alerts
+  in three isolated moto DynamoDB tables. It checks every response count and
+  reads newly created alert rows after each batch.
+- A fresh task-scoped stack in us-east-1 ran the same four scenarios through
+  its deployed IngestFunction. The script read the stack's alerts table after
+  each invocation. Scenarios used successive timestamps and distinct rules;
+  only newly created alerts counted. The normal run went first.
+- Detection rate = scenario runs with an alert for the expected P002 rule /
+  three injected emergency runs. Any other new alert is a false positive.
+  P002's emergency trajectory is deterministic; random seeds affect only
+  noise on other readings, so repeating seeds would not provide independent
+  emergency-detection samples.
+
+Local production-handler measurement
+$ python scripts/measure_detection_rate.py --runs 1 --sensitivity
+normal: 0 new alerts
+falling_oxygen: 1/1 detected, alert after P002 batch 7, warning
+high_heart_rate: 1/1 detected, alert after P002 batch 8, warning
+fever: 1/1 detected, alert after P002 batch 7, warning
+3/3 injected emergencies detected (100.0%); 0 false-positive rows.
+Sensitivity: 2 batches 0/1 for each emergency; 3, 4, 5 and 20 batches
+1/1 for each emergency. The configured debounce needs two qualifying reads.
+
+Isolated deployed stack measurement
+Stack: patient-monitoring-tanmay-tst08, region us-east-1.
+$ python scripts/measure_detection_rate_live.py --stack-name patient-monitoring-tanmay-tst08
+normal: 0 new alerts
+falling_oxygen: 1/1 detected, alert after P002 batch 7, warning
+high_heart_rate: 1/1 detected, alert after P002 batch 8, warning
+fever: 1/1 detected, alert after P002 batch 7, warning
+3/3 injected emergencies detected (100.0%); 0 false-positive rows.
+Each invocation returned accepted=3, rejected=0, duplicate=0.
+The stack was deleted after the run. Direct Lambda invocation exercises the
+deployed ingestion handler and storage; HTTP API authorization is checked by
+its separate API tests.
+
+Verification
+$ python -m pytest tests/unit/test_tst08_detection_rate.py -q -p no:cacheprovider
+14 passed in 91.37s. The suite checks the real handler entry, responses,
+scenario alerts, normal behavior, debounce sensitivity, false-positive
+failure and CLI results.
+
+Conclusion and scope
+SC-2 meets the >=95% target for the three specified, deterministic injected
+emergency scenarios: 3/3 detected on both the local handler and isolated
+deployed stack. This does not estimate detection over untested scenarios or
+patient populations. The warning alert remains open when the last batch
+reaches a critical value; escalation is outside this measurement.
+
+Stack deletion: sam delete completed successfully; CloudFormation no longer
+finds the stack by name in us-east-1.
