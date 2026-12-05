@@ -61,6 +61,7 @@ Security tests exercise authentication, authorization, input handling, and prote
 | ID | Prerequisites | Command/Action | Expected | Actual | Date | Tester | Evidence link |
 |---|---|---|---|---|---|---|---|
 | SEC-01 | AUT-03 merged; short-lived stack deployed and seeded; temporary Cognito user with a runtime-generated password and valid ID token. | `python scripts/verify_authorisation.py --base-url <REDACTED>` against all four dashboard routes with missing, invalid and valid tokens. | Missing and invalid tokens return 401/403; a valid token passes authorization on every route. | 12/12 checks passed. Missing and invalid tokens returned 401 on all routes; valid-token GETs returned 200, and valid-token PATCH reached the Lambda and returned the expected 404 for a nonexistent synthetic alert. | 2026-12-05 | Anoushka Anand | `docs/evidence/TST-06-authorisation.txt` |
+| SEC-02 | ING-06 merged (`src/ingest/handler.py`, `src/api/handler.py`); dev requirements installed. | `pytest tests/unit/test_ops01_logging_standard.py` | Both Lambdas emit exactly one single-line JSON object per request carrying `request_id`, `route`, `status_code` and `duration_ms`; no log line contains a patient identifier, a vital-sign value, a device ID, a table name, an ARN, an exception message or a traceback, on success, validation and failure paths. | 19 passed. Both Lambdas already met the standard; no source change needed. | 2026-12-05 | Tanmay | `docs/evidence/OPS-01-logging-standard.txt` |
 
 ## Performance
 
