@@ -1,0 +1,85 @@
+TST-06 — Dashboard route authorization verification
+
+Date: 2026-12-05
+Tester: Anoushka Anand
+Region: us-east-1
+
+All API URLs, AWS account identifiers, Cognito user-pool IDs, app-client IDs,
+passwords and token values are redacted. The test used synthetic project data
+only.
+
+Prerequisites
+-------------
+AUT-03 was merged. The SAM template attached DashboardJwt to:
+
+- GET /patients
+- GET /patients/{patient_id}/readings
+- GET /alerts
+- PATCH /alerts/{alert_id}
+
+A short-lived stack was deployed with Env=anoushka-tst06. scripts/seed.py
+created the three fictional patients, one synthetic reading and one synthetic
+alert. A temporary administrator-created Cognito user was assigned a generated
+password at runtime. The password and resulting ID token were kept only in
+shell variables and were never printed or written to a file.
+
+Local checks
+------------
+python -m pytest tests/unit/test_tst06_authorisation.py -v
+
+Result: 6 passed.
+
+python -m pytest tests/unit
+
+Result: 1687 passed in 93.88s.
+
+AWS_PROFILE=patient-monitoring AWS_DEFAULT_REGION=us-east-1
+sam validate --lint --template-file infra/template.yaml
+
+Result: valid SAM Template.
+
+The focused tests confirm that the verifier exercises all four dashboard routes
+with missing, invalid and valid tokens; reports each failure mode; and does not
+print the API URL or valid token.
+
+Live action
+-----------
+python scripts/verify_authorisation.py --base-url <REDACTED>
+
+Expected:
+
+- Missing tokens return 401 or 403 on all four dashboard routes.
+- Invalid bearer tokens return 401 or 403 on all four dashboard routes.
+- A valid Cognito ID token passes API Gateway authorization on all four routes.
+
+Actual:
+
+GET /patients:
+  missing=401, invalid=401, valid=200
+
+GET /patients/P001/readings:
+  missing=401, invalid=401, valid=200
+
+GET /alerts:
+  missing=401, invalid=401, valid=200
+
+PATCH /alerts/a-00000000000000000000000000000000:
+  missing=401, invalid=401, valid=404
+
+All 12 authorization checks passed. The valid PATCH request deliberately used
+a nonexistent synthetic alert ID. Its 404 response is the Lambda's normal
+NOT_FOUND result, proving that the valid token passed the gateway authorizer
+and the request reached application code.
+
+Result
+------
+PASS. Unauthenticated and invalid-token requests could not reach any protected
+dashboard endpoint. A valid token passed authorization for every protected
+dashboard route.
+
+Teardown
+--------
+The temporary stack was deleted successfully. CloudFormation recorded
+DELETE_COMPLETE for HttpApi, UserPool, ApiFunction, PatientsTable,
+ReadingsTable and AlertsTable. Deleting UserPool also removed the temporary
+demo user.

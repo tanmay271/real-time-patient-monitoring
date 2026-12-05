@@ -59,6 +59,7 @@ Security tests exercise authentication, authorization, input handling, and prote
 
 | ID | Prerequisites | Command/Action | Expected | Actual | Date | Tester | Evidence link |
 |---|---|---|---|---|---|---|---|
+| SEC-01 | AUT-03 merged; short-lived stack deployed and seeded; temporary Cognito user with a runtime-generated password and valid ID token. | `python scripts/verify_authorisation.py --base-url <REDACTED>` against all four dashboard routes with missing, invalid and valid tokens. | Missing and invalid tokens return 401/403; a valid token passes authorization on every route. | 12/12 checks passed. Missing and invalid tokens returned 401 on all routes; valid-token GETs returned 200, and valid-token PATCH reached the Lambda and returned the expected 404 for a nonexistent synthetic alert. | 2026-12-05 | Anoushka Anand | `docs/evidence/TST-06-authorisation.txt` |
 
 ## Performance
 
