@@ -64,7 +64,10 @@ def resolve_patient_alerts(table, patient_id):
     """Resolve acknowledged alerts after the caller confirms debounce readiness.
 
     Thresholds and lifecycle rules are educational project settings, not clinical guidance.
-    Return the IDs of the alerts this call resolved.
+    Return the IDs of the alerts this call resolved. The GSI1 read is eventually
+    consistent, so a just-acknowledged alert can be missed; a later call made
+    while the patient stays normal resolves it. Call this only for a patient
+    whose normal streak is current.
     """
     resolved_ids = []
     for rule in RULES:
