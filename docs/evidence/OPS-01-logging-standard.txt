@@ -1,0 +1,74 @@
+OPS-01 evidence: structured logging standard applied across both Lambdas
+Register row: SEC-02 in tests/test-plan.md
+Captured: 2026-12-05 (UTC)
+Tester: Tanmay
+Code under test: src/ingest/handler.py and src/api/handler.py at main fe5541d
+Python 3.13.17, DynamoDB mocked with moto (tables, GSI1 and GSI2 as in
+infra/template.yaml); no AWS calls, synthetic data only
+
+$ python -m pytest tests/unit/test_ops01_logging_standard.py -q
+19 passed in 4.80s
+
+The standard
+------------
+docs/architecture.md section "Logging" already fixes it, so this task does
+not define a new one and changes no document:
+
+  One single-line JSON object per request, emitted by both Lambdas.
+  No patient identifiers and no vital-sign values in logs.
+
+This task is the audit that section names. No source file was changed.
+
+What the audit checks
+---------------------
+Shape, on every route:
+- Exactly one non-empty stdout line per invocation, parsing as a JSON object.
+- request_id, route, status_code and duration_ms present in both Lambdas,
+  under the same names. The ingest line adds accepted, rejected and
+  duplicate. The API line adds nothing beyond error_type on a failure.
+- duration_ms is a nonnegative integer.
+- Routes covered: POST /readings, GET /patients, GET /alerts,
+  GET /patients/{patient_id}/readings and PATCH /alerts/{alert_id}.
+
+Traceability, for both Lambdas:
+- request_id is the Lambda context's aws_request_id when present, so a
+  failed test can be traced to its request in CloudWatch.
+- It falls back to the gateway requestId when no context is supplied.
+
+No patient data, asserted against the whole log line:
+- None of P001, P002, P003 appears.
+- No vital-sign field name or value appears. The audit sends deliberately
+  distinctive values (heart_rate 143, spo2 87, temperature_c 39.4,
+  systolic_bp 171, diastolic_bp 109) so a leak would be unmistakable.
+- No device ID, no table name, no "arn:aws".
+- Checked on the success path, on a batch with two rejected readings, on a
+  400 malformed batch, and on a 404 for an unknown patient ID. Per-reading
+  rejection messages stay in the response and do not reach the log.
+
+Failure paths:
+- A 500 logs error_type ("ValueError") and the status code, with no
+  exception message and no traceback.
+- An unrecognised routeKey is logged as "unknown". A routeKey carrying a
+  query string and an embedded newline does not reach the log line, so the
+  one-line-per-request rule holds for unexpected input too.
+
+Regression check
+----------------
+Two leaks were introduced and the audit was rerun:
+
+1. record["patient_id"] = "P002" added to the ingest log line.
+   Result: 3 failures (success path, rejected readings, malformed batch).
+2. The API log line changed to emit the raw routeKey instead of the mapped
+   route.
+   Result: 1 failure (the unrecognised-route-key case), which showed the
+   injected query string and second line reaching the log.
+
+4 failed, 15 passed. Both source files were restored before committing;
+git diff on src/ was empty.
+
+Result
+------
+PASS. Both Lambdas already satisfy the standard in docs/architecture.md on
+every route and on the validation and failure paths checked here, and the
+audit now fails if either one starts logging a patient identifier, a
+vital-sign value, a table name, an exception message or a second line.
