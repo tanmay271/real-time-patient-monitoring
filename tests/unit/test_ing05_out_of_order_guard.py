@@ -16,6 +16,7 @@ from pathlib import Path
 import boto3
 from boto3.dynamodb.conditions import Key
 import pytest
+from botocore.exceptions import ClientError
 from moto import mock_aws
 
 SRC_PATH = Path(__file__).resolve().parents[2] / "src"
@@ -259,7 +260,7 @@ def test_retry_repairs_from_stored_values_not_changed_request(modules, aws):
     assert readings_items(aws)[0]["heart_rate"] == 101
 
 
-def test_retry_repairs_same_id_current_state_from_stored_values(modules, aws):
+def test_equal_timestamp_retry_does_not_overwrite_current_state(modules, aws):
     original = make_reading(0, heart_rate=101)
     seed_legacy_history(modules, aws, original)
     aws.Table(PATIENTS_TABLE).put_item(Item={
@@ -267,15 +268,34 @@ def test_retry_repairs_same_id_current_state_from_stored_values(modules, aws):
         "latest_reading_id": original["reading_id"], "heart_rate": 150,
     })
     assert counts(post(modules, make_reading(0, heart_rate=160))) == (0, 0, 1)
-    assert patient_item(aws)["heart_rate"] == 101
+    assert patient_item(aws)["heart_rate"] == 150
 
 
-def test_retry_repair_failure_still_surfaces_as_500(modules, aws):
+def test_retry_repair_failure_still_surfaces_as_500(modules, aws, monkeypatch):
     reading = make_reading(0)
     seed_legacy_history(modules, aws, reading)
-    aws.Table(PATIENTS_TABLE).delete()
+    _, writer = modules
+    real_resource = boto3.resource
+
+    class Table:
+        def update_item(self, **kwargs):
+            raise ClientError(
+                {"Error": {"Code": "ProvisionedThroughputExceededException", "Message": "repair failed"}},
+                "UpdateItem",
+            )
+
+    class Resource:
+        def __init__(self):
+            self._resource = real_resource("dynamodb")
+            self.meta = self._resource.meta
+
+        def Table(self, name):
+            return Table() if name == PATIENTS_TABLE else self._resource.Table(name)
+
+    monkeypatch.setattr(writer.boto3, "resource", lambda *args, **kwargs: Resource())
     assert post(modules, reading)["statusCode"] == 500
     assert len(readings_items(aws)) == 1
+    assert patient_item(aws) is None
 
 
 def test_retry_of_already_applied_reading_is_harmless(modules, aws):
