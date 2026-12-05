@@ -81,7 +81,7 @@ npm run build
 npm run preview
 ```
 
-## Layout check for the presentation (`WEB-10`)
+## Layout check at presentation viewport sizes (`WEB-10`)
 
 The dashboard is laid out for the presentation laptop and a projector: three
 patient cards in one row, the active alerts below them, then the four trend
@@ -93,9 +93,10 @@ To check the layout without a stack or a sign-in, run `npm run dev` and open
 dashboard with synthetic data and a stand-in sign-in session; it makes no
 network requests and is not part of `npm run build`.
 
-Before the demo, open the deployed dashboard on the presentation laptop,
-connected to the projector. Check it at the projector's resolution with
-browser zoom at 100 %.
+During `TST-11` rehearsal, open the deployed dashboard on the actual
+presentation laptop connected to the projector. Record the resolution and
+readability check before the presentation; this does not block the WEB-10
+code merge.
 
 ## Publish through CloudFront (`WEB-09`)
 

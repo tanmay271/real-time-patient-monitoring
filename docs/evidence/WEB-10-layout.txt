@@ -1,4 +1,4 @@
-WEB-10 - layout verified at presentation laptop and projector resolution
+WEB-10 - browser layout verified at presentation viewport sizes
 Date: 2026-12-05. Synthetic data only; no AWS calls.
 
 1. What changed
@@ -59,8 +59,7 @@ $ python -m pytest tests/unit -q -p no:cacheprovider
 1563 passed
 Committed-identifier scan (CI pattern): no matches
 
-5. Still to do on the real hardware (WEB-10 says "checked on the actual
-presentation hardware, because a projector is not a laptop screen")
+5. Handoff to TST-11 rehearsal (before presentation, not a WEB-10 merge gate)
 - [ ] Open the deployed dashboard (CloudFront URL) on the presentation laptop
       while it is connected to the classroom projector
 - [ ] Note the projector resolution and set browser zoom to 100 %

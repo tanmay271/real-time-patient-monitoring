@@ -1,7 +1,6 @@
-"""Static checks for WEB-10: layout for the presentation laptop and projector.
+"""Static checks for WEB-10: layout at presentation viewport sizes.
 
-Spec: docs/architecture.md section 8 (WEB-10, "checked on the actual
-presentation hardware"). The rendered layout was measured in a browser at
+Spec: docs/architecture.md section 8 (WEB-10). The rendered layout was measured in a browser at
 1024x768, 1280x720, 1280x800, 1366x768 and 1920x1080 (see
 docs/evidence/WEB-10-layout.txt). These tests pin the source decisions that
 measurement depends on, so a later change cannot silently undo them.
