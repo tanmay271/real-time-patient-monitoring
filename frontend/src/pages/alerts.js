@@ -70,7 +70,7 @@ export function toAlertRows(alerts, status = ACTIVE_STATUS) {
   for (const alert of alerts) {
     if (!matchesStatus(alert, status)) continue;
 
-    const { alert_id, patient_id, rule, severity, created_at } = alert;
+    const { alert_id, patient_id, rule, severity, created_at, acknowledged_by, acknowledged_at } = alert;
     if (!hasUsableAlertId(alert_id)) continue;
 
     rows.push({
@@ -79,6 +79,11 @@ export function toAlertRows(alerts, status = ACTIVE_STATUS) {
       rule: textOrPlaceholder(rule),
       severity: textOrPlaceholder(severity),
       status,
+      acknowledged_by: textOrPlaceholder(acknowledged_by),
+      acknowledged_at:
+        typeof acknowledged_at === "string" && TIMESTAMP_PATTERN.test(acknowledged_at)
+          ? acknowledged_at
+          : MISSING_VALUE,
       created_at:
         typeof created_at === "string" && TIMESTAMP_PATTERN.test(created_at)
           ? created_at

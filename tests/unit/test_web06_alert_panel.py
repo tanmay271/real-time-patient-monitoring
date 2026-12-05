@@ -28,7 +28,10 @@ APP_JSX = SRC / "App.jsx"
 FRONTEND_README = REPO_ROOT / "frontend" / "README.md"
 
 MISSING = "—"
-ROW_FIELDS = {"alert_id", "patient_id", "rule", "severity", "status", "created_at"}
+ROW_FIELDS = {
+    "alert_id", "patient_id", "rule", "severity", "status", "created_at",
+    "acknowledged_by", "acknowledged_at",
+}
 
 # Files this task adds or changes; scoped to this task's own surface.
 TASK_FILES = (ALERTS_JS, ALERTS_VIEW_JS, ACTIVE_ALERTS_JSX, PANEL_JSX, APP_JSX)
@@ -348,6 +351,17 @@ def test_rows_carry_the_wire_fields_verbatim():
     assert row["severity"] == "critical"
     assert row["status"] == "active"
     assert row["created_at"] == "2026-11-17T14:22:10Z"
+    assert row["acknowledged_by"] == MISSING
+    assert row["acknowledged_at"] == MISSING
+
+
+def test_acknowledged_row_keeps_actor_and_utc_time():
+    result = run_node(
+        ALERTS_VIEW_JS,
+        f'done(m.toAlertRows({json.dumps([alert("a-ack", status="acknowledged", acknowledged_by="user@example.com", acknowledged_at="2026-11-17T14:30:00Z")])}, "acknowledged"));',
+    )
+    assert result[0]["acknowledged_by"] == "user@example.com"
+    assert result[0]["acknowledged_at"] == "2026-11-17T14:30:00Z"
 
 
 def test_creation_time_is_never_converted_to_a_local_time():

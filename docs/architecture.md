@@ -219,7 +219,7 @@ Starting values only; the team tunes them during `ALR-01`. Every threshold is la
 
 **Debounce.** Noisy single readings do not raise alerts. A rule fires after N consecutive qualifying readings (default N=2, configurable) and resolves after M consecutive normal readings (default M=3). This is tracked in the `patients` item via `consecutive_abnormal` / `consecutive_normal`.
 
-**Lifecycle.** `active` → `acknowledged` (records the signed-in Cognito user identifier and a UTC timestamp) → `resolved` (records a UTC timestamp). Resolution preserves the row; alert history is never deleted. One clinical episode produces exactly one alert row, enforced by the GSI1 suppression query.
+**Lifecycle.** `active` → `acknowledged` (records the signed-in Cognito user identifier and a UTC timestamp) → `resolved` (records a UTC timestamp). Resolution preserves the row; alert history is never deleted. Ingestion commits a current reading, debounce counters, and alert row or resolution in one DynamoDB transaction. The patient item tracks open alert IDs and alerts already emitted in the current abnormal streak; GSI1 finds open alerts from earlier deployments. The dashboard shows the acknowledgement identity and time after refresh.
 
 ### 2.5 Reliability behaviours
 
@@ -535,7 +535,7 @@ Format: `ID · title · depends on` followed by the definition of done.
 | ALR-02 | Rule evaluation: SpO2, heart rate, fever, BP, combinations | ALR-01, ING-03 |
 | ALR-03 | Consecutive-reading debounce | ALR-02 |
 | ALR-04 | Alert creation with duplicate-active suppression via GSI1 | ALR-02, DAT-04 |
-| ALR-05 | Lifecycle: acknowledge with user identity, resolve after N normal | ALR-04, API-06 |
+| ALR-05 | Lifecycle: acknowledge with user identity, resolve after M normal | ALR-04, API-06 |
 | ALR-06 | Boundary unit tests below, at and above every threshold | ALR-02, ALR-03 |
 
 - **ALR-01** — Changing a threshold requires editing exactly one file. Every value labelled as an educational project setting.
