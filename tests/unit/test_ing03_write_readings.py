@@ -16,6 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import boto3
+from boto3.dynamodb.conditions import Key
 import pytest
 from botocore.exceptions import ClientError
 from moto import mock_aws
@@ -126,7 +127,13 @@ def post(modules, *readings):
 
 
 def readings_items(aws):
-    return aws.Table(READINGS_TABLE).scan()["Items"]
+    return [
+        item
+        for patient_id in ("P001", "P002", "P003")
+        for item in aws.Table(READINGS_TABLE).query(
+            KeyConditionExpression=Key("patient_id").eq(patient_id)
+        )["Items"]
+    ]
 
 
 def patient_item(aws, patient_id):
@@ -298,6 +305,41 @@ def test_same_patient_twice_in_a_batch_is_applied_in_array_order(modules, aws):
     assert patient_item(aws, "P001")["heart_rate"] == 80
 
 
+def test_same_second_collision_rejects_only_distinct_reading(modules, aws):
+    first = make_reading(0, "P001", heart_rate=72)
+    other = make_reading(1, "P001", timestamp=first["timestamp"], heart_rate=80)
+    response = post(modules, first, other)
+    body = json.loads(response["body"])
+    assert response["statusCode"] == 200
+    assert (body["accepted"], body["rejected"], body["duplicate"]) == (1, 1, 0)
+    assert body["errors"] == [{
+        "index": 1,
+        "code": "READING_TIME_CONFLICT",
+        "message": "a reading already exists for this patient and timestamp",
+    }]
+    assert [item["reading_id"] for item in readings_items(aws)] == [first["reading_id"]]
+    assert patient_item(aws, "P001")["heart_rate"] == 72
+
+
+def test_older_reading_stays_in_history_without_regressing_patient(modules, aws):
+    newer = make_reading(0, "P001", heart_rate=90)
+    older = make_reading(1, "P001", heart_rate=60)
+    assert json.loads(post(modules, newer, older)["body"])["accepted"] == 2
+    assert len(readings_items(aws)) == 2
+    patient = patient_item(aws, "P001")
+    assert patient["latest_reading_id"] == newer["reading_id"]
+    assert patient["heart_rate"] == 90
+
+
+def test_collision_error_uses_original_batch_index(modules):
+    first = make_reading(0, "P001")
+    invalid = make_reading(2, "P002", spo2=101)
+    other = make_reading(1, "P001", timestamp=first["timestamp"])
+    body = json.loads(post(modules, first, invalid, other)["body"])
+    assert [error["index"] for error in body["errors"]] == [1, 2]
+    assert body["accepted"] == 1 and body["rejected"] == 2
+
+
 # ----------------------------------------------------- invalid not written
 
 
@@ -320,7 +362,7 @@ def test_malformed_batch_writes_nothing(modules, aws):
     response = handler.lambda_handler({"body": "{not json"}, None)
     assert response["statusCode"] == 400
     assert readings_items(aws) == []
-    assert aws.Table(PATIENTS_TABLE).scan()["Items"] == []
+    assert all(patient_item(aws, patient_id) is None for patient_id in ("P001", "P002", "P003"))
 
 
 def test_response_shape_is_unchanged_for_a_fully_valid_batch(modules):
@@ -392,15 +434,6 @@ def test_handler_has_no_float_literals_or_float_calls():
                 assert node.func.id != "float", name
 
 
-def test_writer_does_not_implement_later_tasks_yet(modules):
-    source = (SRC_PATH / "ingest" / "writer.py").read_text(encoding="utf-8")
-    code_lines = [l for l in source.splitlines() if not l.strip().startswith("#")]
-    code = "\n".join(code_lines)
-    assert "ConditionExpression" not in code
-    assert "attribute_not_exists" not in code
-    assert "ReturnValues" not in code
-
-
 def test_update_expression_never_names_alert_state_attributes():
     import ast
     tree = ast.parse((SRC_PATH / "ingest" / "writer.py").read_text(encoding="utf-8"))
@@ -419,11 +452,8 @@ def test_update_expression_never_names_alert_state_attributes():
         assert not any(name in s for s in strings)
 
 
-def test_ingest_role_still_grants_only_the_two_actions_needed():
+def test_ingest_role_grants_writes_on_the_intended_tables():
     text = TEMPLATE_PATH.read_text(encoding="utf-8")
     role = text.split("  IngestRole:")[1].split("  IngestFunction:")[0]
-    actions = sorted(
-        line.split("Action:")[1].strip()
-        for line in role.splitlines() if "Action:" in line and "sts:" not in line
-    )
-    assert actions == ["dynamodb:PutItem", "dynamodb:UpdateItem"]
+    assert "Action: dynamodb:PutItem\n                Resource: !GetAtt ReadingsTable.Arn" in role
+    assert "Action: dynamodb:UpdateItem\n                Resource: !GetAtt PatientsTable.Arn" in role

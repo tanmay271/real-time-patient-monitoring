@@ -8,12 +8,17 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 import boto3
+from botocore.exceptions import ClientError
 
 # Seven-day retention from docs/table-design.md ("TTL on readings"): expires_at
 # is the reading's own timestamp plus this many seconds, not receipt time.
 RETENTION_SECONDS = 604800
 
 VITAL_FIELDS = ("heart_rate", "spo2", "temperature_c", "systolic_bp", "diastolic_bp")
+
+
+class ReadingCollision(Exception):
+    """A different reading already occupies this patient's timestamp."""
 
 
 def to_decimal(value):
@@ -77,26 +82,38 @@ def write_reading(tables, reading):
     `tables` maps "patients" and "readings" to table names. The DynamoDB
     resource is created per call so tests control region and credentials.
 
-    Partial failure: readings are written one at a time in array order. If a
-    call fails mid-batch, earlier readings stay written and the handler returns
-    500. Re-sending the batch is not safe until ING-04 makes the readings write
-    idempotent.
+    The table key has second resolution. Reject a key collision rather than
+    overwriting an earlier reading. ING-04 distinguishes an exact retry from a
+    different reading at the same key.
     """
     db = boto3.resource("dynamodb")
 
-    # ING-04 hook: add ConditionExpression attribute_not_exists(reading_id) to
-    # this PutItem, treat ConditionalCheckFailedException as a duplicate, and
-    # skip the patients update (and any later alert processing) for it.
-    db.Table(tables["readings"]).put_item(Item=build_reading_item(reading))
+    try:
+        db.Table(tables["readings"]).put_item(
+            Item=build_reading_item(reading),
+            ConditionExpression=(
+                "attribute_not_exists(patient_id) AND attribute_not_exists(reading_id)"
+            ),
+        )
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            raise
+        raise ReadingCollision from None
 
     expression, values = build_patient_update(reading)
-    # ING-05 hook: add a ConditionExpression so current state only moves when
-    # the incoming timestamp is later than latest_reading_at.
     # UpdateItem upserts: for a patient with no item yet this creates one
     # without status or the consecutive counters, which the ALR tasks own. The
     # seed data pre-creates all three patients, so this is only an edge case.
-    db.Table(tables["patients"]).update_item(
-        Key={"patient_id": reading["patient_id"]},
-        UpdateExpression=expression,
-        ExpressionAttributeValues=values,
-    )
+    try:
+        db.Table(tables["patients"]).update_item(
+            Key={"patient_id": reading["patient_id"]},
+            UpdateExpression=expression,
+            ConditionExpression=(
+                "attribute_not_exists(latest_reading_at) OR "
+                "latest_reading_at < :latest_reading_at"
+            ),
+            ExpressionAttributeValues=values,
+        )
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            raise

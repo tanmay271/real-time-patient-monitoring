@@ -106,6 +106,8 @@ This API uses only synthetic data. Patient IDs are invented and limited to `P001
 
 `accepted` + `rejected` + `duplicate` always equals the number of submitted readings. `errors` is empty when `rejected` is `0`. `index` is the zero-based position in the submitted `readings` array. A duplicate `reading_id` from an idempotent re-send counts toward `duplicate`, not `rejected`, and is not invalid.
 
+The readings table permits one row per patient and second. If a different reading occupies that key, the new item is counted as `rejected` with `READING_TIME_CONFLICT` in `errors`. It does not replace the stored reading or change current state. The simulator sends at most one reading per patient per second.
+
 All-new, all-valid example:
 
 ```json

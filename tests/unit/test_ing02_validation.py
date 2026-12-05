@@ -141,13 +141,14 @@ def test_valid_batches_return_200_with_counts(modules, size):
 
 
 def test_simulator_output_is_valid(modules):
+    _, validation = modules
     sys.path.insert(0, str(REPO_ROOT / "simulator"))
     try:
         simulator = importlib.import_module("simulator")
         for _ in range(30):
             readings = [simulator.generate_reading(p) for p in ("P001", "P002", "P003")]
-            body = ok_body(call(modules, batch(*readings)))
-            assert body["rejected"] == 0, body
+            valid, errors = validation.validate_batch(json.dumps(batch(*readings)))
+            assert len(valid) == 3 and errors == []
     finally:
         sys.path.remove(str(REPO_ROOT / "simulator"))
         sys.modules.pop("simulator", None)
@@ -220,8 +221,9 @@ def rejected_one(modules, reading):
 
 
 def accepted_one(modules, reading):
-    body = ok_body(call(modules, batch(reading)))
-    assert body["accepted"] == 1 and body["rejected"] == 0, body
+    _, validation = modules
+    valid, errors = validation.validate_batch(json.dumps(batch(reading)))
+    assert len(valid) == 1 and errors == []
 
 
 INT_RANGES = {
@@ -518,7 +520,10 @@ def test_handler_writes_valid_readings_to_dynamodb(modules):
     reading = make_reading()
     assert ok_body(call(modules, batch(reading)))["accepted"] == 1
     db = boto3.resource("dynamodb", region_name="us-east-1")
-    items = db.Table("secret-readings-table").scan()["Items"]
+    from boto3.dynamodb.conditions import Key
+    items = db.Table("secret-readings-table").query(
+        KeyConditionExpression=Key("patient_id").eq("P001")
+    )["Items"]
     assert [i["reading_id"] for i in items] == [reading["reading_id"]]
     assert db.Table("secret-patients-table").get_item(
         Key={"patient_id": "P001"}
