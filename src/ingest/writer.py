@@ -6,11 +6,24 @@ reaches DynamoDB goes through decimal.Decimal; a float is a bug and is refused.
 
 from datetime import datetime, timezone
 from decimal import Decimal
+import os
 import random
 import time
 
 import boto3
 from botocore.exceptions import ClientError
+
+_DYNAMODB_RESOURCE = None
+
+
+def get_dynamodb_resource():
+    """Reuse one DynamoDB resource/pool per warm Lambda container; stay fresh in tests."""
+    global _DYNAMODB_RESOURCE
+    if os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+        if _DYNAMODB_RESOURCE is None:
+            _DYNAMODB_RESOURCE = boto3.resource("dynamodb")
+        return _DYNAMODB_RESOURCE
+    return boto3.resource("dynamodb")
 
 # Seven-day retention from docs/table-design.md ("TTL on readings"): expires_at
 # is the reading's own timestamp plus this many seconds, not receipt time.
@@ -138,7 +151,8 @@ def write_reading(tables, reading):
     """Atomically store a new reading and advance current state if newer.
 
     `tables` maps "patients" and "readings" to table names. The DynamoDB
-    resource is created per call so tests control region and credentials.
+    resource comes from get_dynamodb_resource(), so a warm Lambda container
+    reuses one client while tests still control region and credentials.
     A retry of the same key and reading ID returns False. A different reading
     at that key is rejected. A late reading is retained without moving the
     patient state backward. Other write failures leave neither item changed.
@@ -148,7 +162,7 @@ def write_reading(tables, reading):
 
         return integrated_writer.write_reading(tables, reading)
 
-    db = boto3.resource("dynamodb")
+    db = get_dynamodb_resource()
     item = build_reading_item(reading)
     expression, values = build_patient_update(reading)
     put = {
