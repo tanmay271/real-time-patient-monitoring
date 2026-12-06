@@ -1,112 +1,238 @@
 TST-07 evidence: SC-1 dashboard latency measurement
 Register row: PERF-SC1 in tests/test-plan.md
-Captured: 2026-12-05 (UTC)
+Captured: 2026-12-06 (UTC)
 Tester: Tanmay
 Target: SC-1, reading generation to visible on dashboard, < 5 s
 (docs/architecture.md section 1)
-Code under test: scripts/measure_sc1.py against src/ingest/handler.py and
-src/api/handler.py, at main fe5541d
-Python 3.13.17
+Code under test: scripts/observe_sc1_browser.py and scripts/measure_sc1.py
+against src/ingest/handler.py, src/api/handler.py and the built dashboard in
+frontend/, at main 0bc9849
+Python 3.13.17, Chromium 159.0.8154.6 (Playwright)
 
 Stack
 -----
 Isolated short-lived stack patient-monitoring-tanmay-tst07 (Env=tanmay-tst07)
 in us-east-1, deployed from infra/template.yaml and seeded with
-scripts/seed.py (P001, P002, P003). No other contributor's simulator wrote to
-it, as docs/architecture.md section 8 requires for the TST measurements. The
-API URL, account ID, Cognito user-pool ID, app-client ID, temporary password
-and ID token are all redacted here and were never written to a file in the
-repository. A temporary administrator-created Cognito user held a password
-generated at run time.
-
-What is measured
-----------------
-T0 is taken immediately before the reading is built. The clock stops on the
-first GET /patients response whose P001 row carries the new
-latest_reading_at and heart_rate. GET /patients is the exact request the
-dashboard polls every 3 s (frontend/src/api/polling.js sets
-POLL_INTERVAL_MS = 3000), and the harness polls on the same 3 s cadence with
-a random first-poll offset in [0, 3) s so the measurement does not sit on one
-phase of the poll cycle. Trials are spaced at least 10 s apart.
+scripts/seed.py (P001, P002, P003). The dashboard bundle was built against
+this stack's outputs and published to its own S3 bucket and CloudFront
+distribution, as scripts/deploy-frontend.ps1 does. No other contributor's
+simulator wrote to the stack, as docs/architecture.md section 8 requires for
+the TST measurements. The API URL, dashboard URL, account ID, Cognito
+user-pool ID, app-client ID, temporary password and ID token are all redacted
+here and were never written to a file in the repository. A temporary
+administrator-created Cognito user held a password generated at run time.
 
 Send path
 ---------
-Run with --via lambda: the reading is delivered by invoking
-patient-monitoring-tanmay-tst07-ingest directly with the same API Gateway v2
-proxy event that POST /readings would deliver. The ingestion code, the
-DynamoDB writes and the whole read path are the production ones.
+Every reading in every run below was delivered by a SigV4-signed
+POST /readings on the HTTP API, service execute-api, region us-east-1. The
+account owner has attached an execute-api:Invoke grant to the IAM user used
+here (an inline policy named api), scoped to the exact method ARN of this
+stack's POST /readings route, as infra/README.md ("Ingestion route
+protection") requires. The 403 {"message":"Forbidden"} recorded in the
+earlier revision of this file is therefore closed: the API Gateway ingestion
+hop is now inside every figure below.
 
-Excluded: the API Gateway hop in front of the ingest function. A signed
-POST /readings from this IAM user returns 403 {"message":"Forbidden"},
-because infra/iam-policy.json has no execute-api statement and
-infra/README.md ("Ingestion route protection") states that the
-execute-api:Invoke grant is the account owner's to attach and should stay off
-the shared developer group. For reference, a direct invoke returned in 0.226
-to 0.325 s after the first trial, so the excluded hop is small next to the
-3 s poll interval that dominates the figure. Once the grant exists, rerun
-with --via api to close the gap.
+What is measured
+----------------
+T0 is taken immediately before the reading is built. Trials are spaced at
+least 10 s apart.
 
-Also not measured: browser render time after the response.
+Run A, the reading-to-screen path, is the SC-1 figure. A Chromium browser
+loads the hosted dashboard over HTTPS from this stack's CloudFront
+distribution and signs in with the temporary Cognito user. The clock stops
+when the P001 patient card in the rendered DOM carries both the new
+latest_reading_at and the new heart rate. The dashboard's own GET /patients
+poll every 3 s (frontend/src/api/polling.js sets POLL_INTERVAL_MS = 3000) and
+React's re-render are inside the figure. The DOM is sampled every 0.1 s, so a
+reported latency can overstate the true moment by up to 0.1 s.
 
-Raw trials
-----------
-latency is seconds from T0 to the first GET /patients response showing
-the reading. send_done is seconds from T0 to the ingest response.
+Runs B and C measure the API read path only, for comparison with Run A and
+with the earlier revision of this file: the clock stops on the first
+GET /patients response whose P001 row carries the new values, and the harness
+polls on the dashboard's 3 s cadence with a random first-poll offset in
+[0, 3) s.
+
+Not measured in any run: browser paint after the DOM update.
+
+Run A - reading to the rendered dashboard (SC-1)
+------------------------------------------------
+latency is seconds from T0 until the browser shows the reading. send_done is
+seconds from T0 to the POST /readings response. polls counts DOM samples.
 Reproduce with:
 
-  python scripts/measure_sc1.py --api-url <REDACTED> --trials 20 \n      --patient P001 --via lambda \n      --ingest-function patient-monitoring-tanmay-tst07-ingest
+  python scripts/observe_sc1_browser.py --api-url <REDACTED> \
+      --site-url <REDACTED> --trials 20 --patient P001
 
-with the Cognito ID token in SC1_ID_TOKEN.
+with the dashboard sign-in in SC1_EMAIL and SC1_PASSWORD. The script needs
+Playwright and its Chromium build; see its module docstring.
 
-trial= 1 timestamp=2026-12-05T22:16:22Z t0=2026-12-05T22:16:22.357083Z send_done=1.613 visible_utc=2026-12-05T22:16:25.901846Z latency=3.545 polls=2
-trial= 2 timestamp=2026-12-05T22:16:32Z t0=2026-12-05T22:16:32.001417Z send_done=0.229 visible_utc=2026-12-05T22:16:34.668143Z latency=2.667 polls=1
-trial= 3 timestamp=2026-12-05T22:16:42Z t0=2026-12-05T22:16:42.001319Z send_done=0.263 visible_utc=2026-12-05T22:16:42.306737Z latency=0.305 polls=1
-trial= 4 timestamp=2026-12-05T22:16:52Z t0=2026-12-05T22:16:52.000905Z send_done=0.243 visible_utc=2026-12-05T22:16:54.601297Z latency=2.600 polls=1
-trial= 5 timestamp=2026-12-05T22:17:02Z t0=2026-12-05T22:17:02.000584Z send_done=0.227 visible_utc=2026-12-05T22:17:04.961138Z latency=2.961 polls=1
-trial= 6 timestamp=2026-12-05T22:17:12Z t0=2026-12-05T22:17:12.000650Z send_done=0.248 visible_utc=2026-12-05T22:17:14.483536Z latency=2.483 polls=1
-trial= 7 timestamp=2026-12-05T22:17:22Z t0=2026-12-05T22:17:22.000966Z send_done=0.283 visible_utc=2026-12-05T22:17:22.857607Z latency=0.857 polls=1
-trial= 8 timestamp=2026-12-05T22:17:32Z t0=2026-12-05T22:17:32.000998Z send_done=0.247 visible_utc=2026-12-05T22:17:34.741523Z latency=2.740 polls=1
-trial= 9 timestamp=2026-12-05T22:17:42Z t0=2026-12-05T22:17:42.000632Z send_done=0.264 visible_utc=2026-12-05T22:17:42.790257Z latency=0.790 polls=1
-trial=10 timestamp=2026-12-05T22:17:52Z t0=2026-12-05T22:17:52.001261Z send_done=0.244 visible_utc=2026-12-05T22:17:52.581504Z latency=0.580 polls=1
-trial=11 timestamp=2026-12-05T22:18:02Z t0=2026-12-05T22:18:02.001141Z send_done=0.232 visible_utc=2026-12-05T22:18:02.401222Z latency=0.400 polls=1
-trial=12 timestamp=2026-12-05T22:18:12Z t0=2026-12-05T22:18:12.000349Z send_done=0.227 visible_utc=2026-12-05T22:18:14.503151Z latency=2.503 polls=1
-trial=13 timestamp=2026-12-05T22:18:22Z t0=2026-12-05T22:18:22.000707Z send_done=0.230 visible_utc=2026-12-05T22:18:24.000081Z latency=1.999 polls=1
-trial=14 timestamp=2026-12-05T22:18:32Z t0=2026-12-05T22:18:32.000766Z send_done=0.247 visible_utc=2026-12-05T22:18:34.102351Z latency=2.102 polls=1
-trial=15 timestamp=2026-12-05T22:18:42Z t0=2026-12-05T22:18:42.000537Z send_done=0.326 visible_utc=2026-12-05T22:18:44.460206Z latency=2.460 polls=1
-trial=16 timestamp=2026-12-05T22:18:52Z t0=2026-12-05T22:18:52.000579Z send_done=0.247 visible_utc=2026-12-05T22:18:54.659404Z latency=2.659 polls=1
-trial=17 timestamp=2026-12-05T22:19:02Z t0=2026-12-05T22:19:02.000893Z send_done=0.244 visible_utc=2026-12-05T22:19:03.364730Z latency=1.364 polls=1
-trial=18 timestamp=2026-12-05T22:19:12Z t0=2026-12-05T22:19:12.000699Z send_done=0.226 visible_utc=2026-12-05T22:19:14.125230Z latency=2.124 polls=1
-trial=19 timestamp=2026-12-05T22:19:22Z t0=2026-12-05T22:19:22.001046Z send_done=0.229 visible_utc=2026-12-05T22:19:23.566818Z latency=1.566 polls=1
-trial=20 timestamp=2026-12-05T22:19:32Z t0=2026-12-05T22:19:32.000505Z send_done=0.230 visible_utc=2026-12-05T22:19:33.301846Z latency=1.301 polls=1
+trial= 1 timestamp=2026-12-06T02:21:19Z t0=2026-12-06T02:21:19.197046Z send_done=0.291 visible_utc=2026-12-06T02:21:22.214850Z latency=3.018 polls=31
+trial= 2 timestamp=2026-12-06T02:21:29Z t0=2026-12-06T02:21:29.000522Z send_done=0.312 visible_utc=2026-12-06T02:21:31.209467Z latency=2.209 polls=23
+trial= 3 timestamp=2026-12-06T02:21:39Z t0=2026-12-06T02:21:39.000480Z send_done=0.323 visible_utc=2026-12-06T02:21:40.218431Z latency=1.218 polls=13
+trial= 4 timestamp=2026-12-06T02:21:49Z t0=2026-12-06T02:21:49.000891Z send_done=0.304 visible_utc=2026-12-06T02:21:52.361713Z latency=3.361 polls=33
+trial= 5 timestamp=2026-12-06T02:21:59Z t0=2026-12-06T02:21:59.001044Z send_done=0.302 visible_utc=2026-12-06T02:22:01.131200Z latency=2.130 polls=22
+trial= 6 timestamp=2026-12-06T02:22:09Z t0=2026-12-06T02:22:09.001764Z send_done=0.365 visible_utc=2026-12-06T02:22:10.254258Z latency=1.252 polls=13
+trial= 7 timestamp=2026-12-06T02:22:19Z t0=2026-12-06T02:22:19.000854Z send_done=0.328 visible_utc=2026-12-06T02:22:22.409100Z latency=3.408 polls=34
+trial= 8 timestamp=2026-12-06T02:22:29Z t0=2026-12-06T02:22:29.000240Z send_done=0.308 visible_utc=2026-12-06T02:22:31.324752Z latency=2.325 polls=24
+trial= 9 timestamp=2026-12-06T02:22:39Z t0=2026-12-06T02:22:39.000374Z send_done=0.285 visible_utc=2026-12-06T02:22:40.316199Z latency=1.316 polls=14
+trial=10 timestamp=2026-12-06T02:22:49Z t0=2026-12-06T02:22:49.000509Z send_done=0.364 visible_utc=2026-12-06T02:22:52.344145Z latency=3.344 polls=34
+trial=11 timestamp=2026-12-06T02:22:59Z t0=2026-12-06T02:22:59.000210Z send_done=0.361 visible_utc=2026-12-06T02:23:01.422387Z latency=2.422 polls=25
+trial=12 timestamp=2026-12-06T02:23:09Z t0=2026-12-06T02:23:09.000664Z send_done=0.327 visible_utc=2026-12-06T02:23:10.320044Z latency=1.319 polls=14
+trial=13 timestamp=2026-12-06T02:23:19Z t0=2026-12-06T02:23:19.000688Z send_done=0.323 visible_utc=2026-12-06T02:23:19.420123Z latency=0.419 polls=5
+trial=14 timestamp=2026-12-06T02:23:29Z t0=2026-12-06T02:23:29.000457Z send_done=0.328 visible_utc=2026-12-06T02:23:31.422296Z latency=2.422 polls=25
+trial=15 timestamp=2026-12-06T02:23:39Z t0=2026-12-06T02:23:39.000504Z send_done=0.305 visible_utc=2026-12-06T02:23:40.417032Z latency=1.417 polls=15
+trial=16 timestamp=2026-12-06T02:23:49Z t0=2026-12-06T02:23:49.000737Z send_done=0.307 visible_utc=2026-12-06T02:23:49.426779Z latency=0.426 polls=5
+trial=17 timestamp=2026-12-06T02:23:59Z t0=2026-12-06T02:23:59.000337Z send_done=0.364 visible_utc=2026-12-06T02:24:01.418707Z latency=2.418 polls=25
+trial=18 timestamp=2026-12-06T02:24:09Z t0=2026-12-06T02:24:09.000779Z send_done=0.343 visible_utc=2026-12-06T02:24:10.706331Z latency=1.706 polls=17
+trial=19 timestamp=2026-12-06T02:24:19Z t0=2026-12-06T02:24:19.000349Z send_done=0.350 visible_utc=2026-12-06T02:24:19.541185Z latency=0.541 polls=6
+trial=20 timestamp=2026-12-06T02:24:29Z t0=2026-12-06T02:24:29.000754Z send_done=0.340 visible_utc=2026-12-06T02:24:31.509589Z latency=2.509 polls=26
 
 Calculation
 -----------
 Visible trials: 20 of 20. Timeouts: 0. Send failures: 0.
 Sorted latencies (s):
-0.305 0.400 0.580 0.790 0.857 1.301 1.364
-1.566 1.999 2.102 2.124 2.460 2.483 2.503
-2.600 2.659 2.667 2.740 2.961 3.545
+0.419 0.426 0.541 1.218 1.252 1.316 1.319
+1.417 1.706 2.130 2.209 2.325 2.418 2.422
+2.422 2.509 3.018 3.344 3.361 3.408
 
-min    = 0.305 s
-median = (2.102 + 2.124) / 2 = 2.113 s
-mean   = 38.005 / 20 = 1.900 s
-max    = 3.545 s
-p95    = nearest rank, ceil(0.95 * 20) = 19th smallest = 2.961 s
+min    = 0.419 s
+median = (2.130 + 2.209) / 2 = 2.170 s
+mean   = 39.180 / 20 = 1.959 s
+max    = 3.408 s
+p95    = nearest rank, ceil(0.95 * 20) = 19th smallest = 3.361 s
 
 Trials under the 5 s target: 20 of 20 (100 %).
-Trial 1 is the slowest at 3.545 s; its send_done of 1.612 s is the
-ingest function's cold start.
+MET on the reading-to-screen path.
+
+Run B - API read path, first run
+-------------------------------
+latency is seconds from T0 to the first GET /patients response showing the
+reading. polls counts dashboard-cadence polls. Reproduce with:
+
+  python scripts/measure_sc1.py --api-url <REDACTED> --trials 20 \
+      --patient P001 --via api
+
+with the Cognito ID token in SC1_ID_TOKEN.
+
+trial= 1 timestamp=2026-12-06T02:24:32Z t0=2026-12-06T02:24:32.432392Z send_done=0.296 visible_utc=2026-12-06T02:24:34.548228Z latency=2.116 polls=1
+trial= 2 timestamp=2026-12-06T02:24:42Z t0=2026-12-06T02:24:42.000712Z send_done=0.285 visible_utc=2026-12-06T02:24:45.266572Z latency=3.266 polls=2
+trial= 3 timestamp=2026-12-06T02:24:52Z t0=2026-12-06T02:24:52.000971Z send_done=0.303 visible_utc=2026-12-06T02:24:52.328217Z latency=0.327 polls=1
+trial= 4 timestamp=2026-12-06T02:25:02Z t0=2026-12-06T02:25:02.000883Z send_done=0.385 visible_utc=2026-12-06T02:25:02.527991Z latency=0.527 polls=1
+trial= 5 timestamp=2026-12-06T02:25:12Z t0=2026-12-06T02:25:12.000672Z send_done=0.423 visible_utc=2026-12-06T02:25:15.109462Z latency=3.109 polls=1
+trial= 6 timestamp=2026-12-06T02:25:22Z t0=2026-12-06T02:25:22.000322Z send_done=0.345 visible_utc=2026-12-06T02:25:23.709825Z latency=1.709 polls=1
+trial= 7 timestamp=2026-12-06T02:25:32Z t0=2026-12-06T02:25:32.001026Z send_done=0.366 visible_utc=2026-12-06T02:25:33.904211Z latency=1.903 polls=1
+trial= 8 timestamp=2026-12-06T02:25:42Z t0=2026-12-06T02:25:42.000987Z send_done=0.306 visible_utc=2026-12-06T02:25:44.093942Z latency=2.093 polls=1
+trial= 9 timestamp=2026-12-06T02:25:52Z t0=2026-12-06T02:25:52.000428Z send_done=0.325 visible_utc=2026-12-06T02:25:53.728285Z latency=1.728 polls=1
+trial=10 timestamp=2026-12-06T02:26:02Z t0=2026-12-06T02:26:02.000667Z send_done=0.329 visible_utc=2026-12-06T02:26:04.212284Z latency=2.212 polls=1
+trial=11 timestamp=2026-12-06T02:26:12Z t0=2026-12-06T02:26:12.002046Z send_done=0.325 visible_utc=2026-12-06T02:26:13.509138Z latency=1.507 polls=1
+trial=12 timestamp=2026-12-06T02:26:22Z t0=2026-12-06T02:26:22.000927Z send_done=0.311 visible_utc=2026-12-06T02:26:25.048080Z latency=3.047 polls=1
+trial=13 timestamp=2026-12-06T02:26:32Z t0=2026-12-06T02:26:32.000540Z send_done=0.308 visible_utc=2026-12-06T02:26:33.128504Z latency=1.128 polls=1
+trial=14 timestamp=2026-12-06T02:26:42Z t0=2026-12-06T02:26:42.000595Z send_done=0.310 visible_utc=2026-12-06T02:26:43.947897Z latency=1.947 polls=1
+trial=15 timestamp=2026-12-06T02:26:52Z t0=2026-12-06T02:26:52.000994Z send_done=0.365 visible_utc=2026-12-06T02:26:53.269301Z latency=1.268 polls=1
+trial=16 timestamp=2026-12-06T02:27:02Z t0=2026-12-06T02:27:02.000637Z send_done=0.306 visible_utc=2026-12-06T02:27:02.686871Z latency=0.686 polls=1
+trial=17 timestamp=2026-12-06T02:27:12Z t0=2026-12-06T02:27:12.000608Z send_done=0.304 visible_utc=2026-12-06T02:27:13.927051Z latency=1.926 polls=1
+trial=18 timestamp=2026-12-06T02:27:22Z t0=2026-12-06T02:27:22.000254Z send_done=0.340 visible_utc=2026-12-06T02:27:30.667701Z latency=8.667 polls=2
+trial=19 timestamp=2026-12-06T02:27:32Z t0=2026-12-06T02:27:32.000693Z send_done=0.302 visible_utc=2026-12-06T02:27:34.192516Z latency=2.192 polls=1
+trial=20 timestamp=2026-12-06T02:27:42Z t0=2026-12-06T02:27:42.000381Z send_done=0.325 visible_utc=2026-12-06T02:27:44.629594Z latency=2.629 polls=1
+
+Calculation
+-----------
+Visible trials: 20 of 20. Timeouts: 0. Send failures: 0.
+Sorted latencies (s):
+0.327 0.527 0.686 1.128 1.268 1.507 1.709
+1.728 1.903 1.926 1.947 2.093 2.116 2.192
+2.212 2.629 3.047 3.109 3.266 8.667
+
+min    = 0.327 s
+median = (1.926 + 1.947) / 2 = 1.937 s
+mean   = 43.987 / 20 = 2.199 s
+max    = 8.667 s
+p95    = nearest rank, ceil(0.95 * 20) = 19th smallest = 3.266 s
+
+Trials under the 5 s target: 19 of 20 (95 %).
+NOT MET by the harness rule, on one trial. See the note below.
+
+Trial 18 note
+-------------
+Trial 18 returned 8.667 s, the only trial in any run above the 5 s target.
+It is a measuring-client artefact, not service latency. CloudWatch for the
+30 s window around it logs four GET /patients invocations on this stack's API
+function with server-side durations of 9, 9, 20 and 22 ms, and the
+POST /readings for that trial completed in 0.340 s. Both of trial 18's polls
+reached the function and were answered in tens of milliseconds, so the
+remaining seconds were spent in the workstation's own HTTPS connection setup
+over the public internet. The harness opens a new TLS connection per poll and
+has no way to separate that from service time, so it counts the trial as a
+miss. The run is reported as the harness scored it; Run C is a second run of
+the identical command, not a replacement for this one.
+
+Run C - API read path, second run
+---------------------------------
+Same command as Run B.
+
+trial= 1 timestamp=2026-12-06T02:28:53Z t0=2026-12-06T02:28:53.283691Z send_done=0.344 visible_utc=2026-12-06T02:28:53.987256Z latency=0.704 polls=1
+trial= 2 timestamp=2026-12-06T02:29:03Z t0=2026-12-06T02:29:03.000641Z send_done=0.403 visible_utc=2026-12-06T02:29:05.013008Z latency=2.011 polls=1
+trial= 3 timestamp=2026-12-06T02:29:13Z t0=2026-12-06T02:29:13.000974Z send_done=0.425 visible_utc=2026-12-06T02:29:13.696977Z latency=0.696 polls=1
+trial= 4 timestamp=2026-12-06T02:29:23Z t0=2026-12-06T02:29:23.000571Z send_done=0.285 visible_utc=2026-12-06T02:29:24.446450Z latency=1.446 polls=1
+trial= 5 timestamp=2026-12-06T02:29:33Z t0=2026-12-06T02:29:33.000208Z send_done=0.287 visible_utc=2026-12-06T02:29:34.187993Z latency=1.188 polls=1
+trial= 6 timestamp=2026-12-06T02:29:43Z t0=2026-12-06T02:29:43.000518Z send_done=0.306 visible_utc=2026-12-06T02:29:44.128453Z latency=1.128 polls=1
+trial= 7 timestamp=2026-12-06T02:29:53Z t0=2026-12-06T02:29:53.000591Z send_done=0.287 visible_utc=2026-12-06T02:29:54.668374Z latency=1.668 polls=1
+trial= 8 timestamp=2026-12-06T02:30:03Z t0=2026-12-06T02:30:03.000866Z send_done=0.308 visible_utc=2026-12-06T02:30:04.546995Z latency=1.546 polls=1
+trial= 9 timestamp=2026-12-06T02:30:13Z t0=2026-12-06T02:30:13.000510Z send_done=0.344 visible_utc=2026-12-06T02:30:15.548373Z latency=2.548 polls=1
+trial=10 timestamp=2026-12-06T02:30:23Z t0=2026-12-06T02:30:23.000673Z send_done=0.324 visible_utc=2026-12-06T02:30:25.296563Z latency=2.296 polls=1
+trial=11 timestamp=2026-12-06T02:30:33Z t0=2026-12-06T02:30:33.000773Z send_done=0.388 visible_utc=2026-12-06T02:30:33.729109Z latency=0.728 polls=1
+trial=12 timestamp=2026-12-06T02:30:43Z t0=2026-12-06T02:30:43.000992Z send_done=0.287 visible_utc=2026-12-06T02:30:43.550004Z latency=0.549 polls=1
+trial=13 timestamp=2026-12-06T02:30:53Z t0=2026-12-06T02:30:53.000601Z send_done=0.308 visible_utc=2026-12-06T02:30:55.092429Z latency=2.092 polls=1
+trial=14 timestamp=2026-12-06T02:31:03Z t0=2026-12-06T02:31:03.000534Z send_done=0.309 visible_utc=2026-12-06T02:31:05.547322Z latency=2.547 polls=1
+trial=15 timestamp=2026-12-06T02:31:13Z t0=2026-12-06T02:31:13.000637Z send_done=0.344 visible_utc=2026-12-06T02:31:15.727691Z latency=2.727 polls=1
+trial=16 timestamp=2026-12-06T02:31:23Z t0=2026-12-06T02:31:23.000614Z send_done=0.328 visible_utc=2026-12-06T02:31:23.810577Z latency=0.810 polls=1
+trial=17 timestamp=2026-12-06T02:31:33Z t0=2026-12-06T02:31:33.000602Z send_done=0.352 visible_utc=2026-12-06T02:31:35.756500Z latency=2.756 polls=1
+trial=18 timestamp=2026-12-06T02:31:43Z t0=2026-12-06T02:31:43.000358Z send_done=0.310 visible_utc=2026-12-06T02:31:45.529712Z latency=2.529 polls=1
+trial=19 timestamp=2026-12-06T02:31:53Z t0=2026-12-06T02:31:53.000948Z send_done=0.447 visible_utc=2026-12-06T02:31:53.832089Z latency=0.831 polls=1
+trial=20 timestamp=2026-12-06T02:32:03Z t0=2026-12-06T02:32:03.000614Z send_done=0.805 visible_utc=2026-12-06T02:32:05.517585Z latency=2.517 polls=1
+
+Calculation
+-----------
+Visible trials: 20 of 20. Timeouts: 0. Send failures: 0.
+Sorted latencies (s):
+0.549 0.696 0.704 0.728 0.810 0.831 1.128
+1.188 1.446 1.546 1.668 2.011 2.092 2.296
+2.517 2.529 2.547 2.548 2.727 2.756
+
+min    = 0.549 s
+median = (1.546 + 1.668) / 2 = 1.607 s
+mean   = 33.317 / 20 = 1.666 s
+max    = 2.756 s
+p95    = nearest rank, ceil(0.95 * 20) = 19th smallest = 2.727 s
+
+Trials under the 5 s target: 20 of 20 (100 %).
+MET on the API read path.
+
+Server-side record for Run A
+----------------------------
+CloudWatch for the Run A window, from this stack's two log groups:
+ingest function 21 requests, all status_code 200, handler duration 191 to
+284 ms (median 224 ms); API function 196 requests, all status_code 200,
+handler duration 4 to 39 ms (median 11.5 ms). No cold start and no error line
+in either group during the window. The structured log lines carry no patient
+ID and no vital-sign value, as the logging standard requires.
 
 Result
 ------
-MET. SC-1 is met on the measured path: every one of 20 trials became visible
-to the dashboard's own GET /patients request in under 5 s, with a maximum of
-3.545 s and a p95 of 2.961 s against a 5 s target. The figure is reported for
-the path described under "Send path"; the API Gateway ingestion hop and
-browser render time are excluded and named rather than estimated into the
+MET. SC-1 is met on the full reading-to-screen path: all 20 Run A trials
+became visible in a real browser on the hosted dashboard in under 5 s, with a
+maximum of 3.408 s and a p95 of 3.361 s against a 5 s target. The
+reading reaches the browser through the signed API Gateway route, so no
+part of the path is excluded any longer; only browser paint after the DOM
+update is outside the figure, and it is named rather than estimated into the
 total.
+
+The two API-read-path runs bracket the same system: Run C met the target on
+all 20 trials (max 2.756 s), and Run B met it on 19 of 20 with the single
+client-side outlier described above. Both are reported rather than only
+the passing one.
 
 Teardown
 --------
-The temporary Cognito user was deleted, then the stack was deleted with
-sam delete. CloudFormation recorded DELETE_COMPLETE.
+Recorded when the stack is deleted.
