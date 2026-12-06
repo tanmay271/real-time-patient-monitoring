@@ -12,14 +12,9 @@ credentials, AWS account IDs, or the full API invoke URL.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
-from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
 import http.client
 import json
 import math
-from pathlib import Path
 import random
 import signal
 import sys
@@ -27,6 +22,11 @@ import threading
 import time
 import urllib.parse
 import uuid
+from collections import Counter
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import botocore.session
 from botocore.auth import SigV4Auth
@@ -146,7 +146,9 @@ def parse_readings_endpoint(api_url: str) -> tuple[str, int, str, str]:
         or parts.fragment
         or any(char.isspace() or ord(char) < 32 for char in api_url)
     ):
-        raise ValueError("API URL must be a valid HTTPS base URL without query/fragment")
+        raise ValueError(
+            "API URL must be a valid HTTPS base URL without query/fragment"
+        )
     port = parts.port or 443
     if port == 0:
         raise ValueError("API URL port is invalid")
@@ -165,10 +167,17 @@ def generate_reading(patient_id: str, timestamp_iso: str) -> dict:
     heart_rate = int(_clamp(baseline["heart_rate"] + random.randint(-4, 4), 30, 220))
     spo2 = int(_clamp(baseline["spo2"] + random.randint(-1, 1), 50, 100))
     systolic_bp = int(_clamp(baseline["systolic_bp"] + random.randint(-4, 4), 70, 200))
-    diastolic_bp = int(_clamp(baseline["diastolic_bp"] + random.randint(-3, 3), 40, 120))
+    diastolic_bp = int(
+        _clamp(baseline["diastolic_bp"] + random.randint(-3, 3), 40, 120)
+    )
     diastolic_bp = min(diastolic_bp, systolic_bp - 1)
     # Keep as float rounded to 1 decimal place so JSON always carries ".X" (exponent == -1).
-    temperature_c = round(float(_clamp(baseline["temperature_c"] + random.uniform(-0.2, 0.2), 34.0, 41.0)), 1)
+    temperature_c = round(
+        float(
+            _clamp(baseline["temperature_c"] + random.uniform(-0.2, 0.2), 34.0, 41.0)
+        ),
+        1,
+    )
 
     return {
         "reading_id": f"r-{uuid.uuid4().hex}",
@@ -183,24 +192,34 @@ def generate_reading(patient_id: str, timestamp_iso: str) -> dict:
     }
 
 
-def compute_base_timestamp(now_utc: datetime, planned_batches: int, offset_seconds: int | None) -> datetime:
+def compute_base_timestamp(
+    now_utc: datetime, planned_batches: int, offset_seconds: int | None
+) -> datetime:
     """Choose a starting UTC timestamp so stepping +1s/batch avoids collisions and freshness limits."""
     if offset_seconds is None:
         offset = planned_batches + 60
     else:
         offset = offset_seconds
     if offset >= MAX_AGE_SECONDS - 300:
-        raise ValueError("Planned batch count/offset exceeds 7-day validation retention window")
+        raise ValueError(
+            "Planned batch count/offset exceeds 7-day validation retention window"
+        )
     base = now_utc - timedelta(seconds=offset)
     end_ts = base + timedelta(seconds=max(0, planned_batches - 1))
     if (end_ts - now_utc).total_seconds() > MAX_FUTURE_SECONDS - 30:
-        raise ValueError("Timestamp progression would exceed +5 minute future skew limit")
+        raise ValueError(
+            "Timestamp progression would exceed +5 minute future skew limit"
+        )
     return base
 
 
-def build_batch(batch_index: int, base_timestamp: datetime, batch_size: int = 3) -> bytes:
+def build_batch(
+    batch_index: int, base_timestamp: datetime, batch_size: int = 3
+) -> bytes:
     """Build one JSON-encoded batch with a unique 1-second timestamp per batch."""
-    ts = (base_timestamp + timedelta(seconds=batch_index)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts = (base_timestamp + timedelta(seconds=batch_index)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
     readings = [
         generate_reading(PATIENT_IDS[i % len(PATIENT_IDS)], ts)
         for i in range(batch_size)
@@ -220,7 +239,11 @@ def check_lambda_concurrency_quota(session: botocore.session.Session) -> str:
             f"UnreservedConcurrentExecutions={unreserved}"
         )
     except (BotoCoreError, ClientError, OSError) as exc:
-        code = getattr(exc, "response", {}).get("Error", {}).get("Code", type(exc).__name__)
+        code = (
+            getattr(exc, "response", {})
+            .get("Error", {})
+            .get("Code", type(exc).__name__)
+        )
         return f"unavailable ({code}; confirm account quota before running)"
 
 
@@ -248,7 +271,9 @@ class _KeepAliveSignerClient:
     def _get_connection(self) -> http.client.HTTPSConnection:
         conn = getattr(self._local, "conn", None)
         if conn is None:
-            conn = http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout)
+            conn = http.client.HTTPSConnection(
+                self.host, self.port, timeout=self.timeout
+            )
             self._local.conn = conn
         return conn
 
@@ -302,7 +327,9 @@ class _KeepAliveSignerClient:
             rejected = int(payload.get("rejected", 0))
             duplicate = int(payload.get("duplicate", 0))
             errors = payload.get("errors") or []
-            conflicts = sum(1 for e in errors if e.get("code") == "READING_TIME_CONFLICT")
+            conflicts = sum(
+                1 for e in errors if e.get("code") == "READING_TIME_CONFLICT"
+            )
             val_errs = sum(1 for e in errors if e.get("code") == "INVALID_READING")
         except (ValueError, TypeError, AttributeError):
             return RequestOutcome(
@@ -355,7 +382,9 @@ def _percentile(sorted_values: list[float], pct: float) -> float:
     high = math.ceil(rank)
     if low == high:
         return sorted_values[low]
-    return sorted_values[low] + (sorted_values[high] - sorted_values[low]) * (rank - low)
+    return sorted_values[low] + (sorted_values[high] - sorted_values[low]) * (
+        rank - low
+    )
 
 
 def format_report(summary: LoadSummary, stop: StopConditions) -> str:
@@ -367,13 +396,18 @@ def format_report(summary: LoadSummary, stop: StopConditions) -> str:
     lat_max = sorted_lat[-1] if sorted_lat else 0.0
     lat_mean = (sum(sorted_lat) / len(sorted_lat)) if sorted_lat else 0.0
 
-    status_str = ", ".join(f"{k}:{v}" for k, v in sorted(summary.status_counts.items())) or "none"
-    net_err_str = ", ".join(f"{k}:{v}" for k, v in sorted(summary.network_errors.items())) or "none"
+    status_str = (
+        ", ".join(f"{k}:{v}" for k, v in sorted(summary.status_counts.items()))
+        or "none"
+    )
+    net_err_str = (
+        ", ".join(f"{k}:{v}" for k, v in sorted(summary.network_errors.items()))
+        or "none"
+    )
     verdict = "MET" if summary.sc4_met else "NOT MET"
 
     lines = [
         "=== TST-10 (SC-4) Ingestion Load Test Report ===",
-        f"Target endpoint     : POST https://<redacted>.execute-api.{REGION}.amazonaws.com/readings",
         f"Lambda quota check  : {summary.quota_info}",
         f"Unit definition     : {summary.target_rps:.1f} req/s x {summary.batch_size} readings/req "
         f"= {summary.target_rps * summary.batch_size:.1f} readings/s",
@@ -422,7 +456,9 @@ def run_load_test(
     timestamp_offset_seconds: int | None,
 ) -> LoadSummary:
     if duration_seconds <= 0 or duration_seconds > stop.max_duration_seconds:
-        raise ValueError(f"duration must be between 1 and {stop.max_duration_seconds} seconds")
+        raise ValueError(
+            f"duration must be between 1 and {stop.max_duration_seconds} seconds"
+        )
     if target_rps <= 0:
         raise ValueError("target_rps must be positive")
     if not 1 <= batch_size <= 50:
@@ -432,7 +468,9 @@ def run_load_test(
     session = botocore.session.Session(profile=profile)
     credentials = session.get_credentials()
     if credentials is None:
-        raise RuntimeError("No AWS credentials found. Configure AWS_PROFILE or --profile.")
+        raise RuntimeError(
+            "No AWS credentials found. Configure AWS_PROFILE or --profile."
+        )
 
     quota_info = (
         check_lambda_concurrency_quota(session)
@@ -551,12 +589,30 @@ def main(argv: list[str] | None = None) -> int:
         help="HTTPS base invoke URL (or set API_URL env var; never logged or saved)",
     )
     parser.add_argument("--profile", default=None, help="AWS profile name")
-    parser.add_argument("--target-rps", type=float, default=34.0, help="HTTP requests/s (default: 34)")
-    parser.add_argument("--batch-size", type=int, default=3, help="Readings per request (default: 3)")
-    parser.add_argument("--duration", type=float, default=30.0, help="Test duration in seconds (default: 30)")
-    parser.add_argument("--workers", type=int, default=32, help="Concurrent HTTP workers (default: 32)")
-    parser.add_argument("--timeout", type=float, default=5.0, help="Per-request HTTP timeout in seconds")
-    parser.add_argument("--max-throttles", type=int, default=0, help="Stop after > N 429/503 responses (default: 0)")
+    parser.add_argument(
+        "--target-rps", type=float, default=34.0, help="HTTP requests/s (default: 34)"
+    )
+    parser.add_argument(
+        "--batch-size", type=int, default=3, help="Readings per request (default: 3)"
+    )
+    parser.add_argument(
+        "--duration",
+        type=float,
+        default=30.0,
+        help="Test duration in seconds (default: 30)",
+    )
+    parser.add_argument(
+        "--workers", type=int, default=32, help="Concurrent HTTP workers (default: 32)"
+    )
+    parser.add_argument(
+        "--timeout", type=float, default=5.0, help="Per-request HTTP timeout in seconds"
+    )
+    parser.add_argument(
+        "--max-throttles",
+        type=int,
+        default=0,
+        help="Stop after > N 429/503 responses (default: 0)",
+    )
     parser.add_argument("--max-consecutive-errors", type=int, default=5)
     parser.add_argument("--max-error-rate", type=float, default=0.10)
     parser.add_argument("--max-duration", type=float, default=300.0)
@@ -576,6 +632,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     import os
+
     api_url = args.api_url or os.environ.get("API_URL")
     if not api_url:
         parser.error("Provide --api-url or set API_URL")
