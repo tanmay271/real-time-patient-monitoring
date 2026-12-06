@@ -1,0 +1,40 @@
+Dashboard visual design
+Date: 2026-12-06
+
+The page groups the work in the order an operator uses it: patient state,
+alert response, then historical trends. Status keeps its text and symbol.
+Colour is an additional cue. The page does not claim an API connection state
+that the client has not verified.
+
+The patient ID opens that patient's trend section. The alert filter and
+acknowledge/resolve actions keep their existing API behavior. The sign-in
+screen uses the same typography and palette as the dashboard.
+
+Chromium layout preview, synthetic data, browser zoom 100 percent:
+
+Viewport     Page horizontal scroll   Patient cards   Trend columns
+1024x768     no                       one row         two
+1366x768     no                       one row         two
+1920x1080    no                       one row         two
+
+At 1366x768 the critical alert row is visible on the first screen. The
+remaining alert rows follow on scroll. This keeps the patient values and
+alert actions readable rather than compressing four rows into the first screen.
+The alert table has its own horizontal scroll if the viewport is too narrow.
+
+The development preview includes active critical and warning alerts, a
+disconnected device and trend data. It uses only synthetic identifiers and
+does not contact AWS.
+
+The redesign was also published to an isolated task stack and checked in
+Chromium at 1366x768. A disposable Cognito user signed in and saw all three
+patient cards. Ten signed falling-oxygen batches delivered 30 readings with
+no rejects. The resulting P002 alert appeared in the dashboard. Selecting
+P002 opened its trends. Acknowledge and Resolve each returned HTTP 200 and
+the exact alert row changed state in DynamoDB. Sign-out hid the patient data.
+The disposable user was deleted after the check. The demo stack was not
+created or frozen.
+
+Verification: frontend production build passed; 406 focused frontend and
+authentication tests passed; no page overflow or browser errors at 720x900,
+1024x768, 1366x768 and 1920x1080 in the local layout preview.

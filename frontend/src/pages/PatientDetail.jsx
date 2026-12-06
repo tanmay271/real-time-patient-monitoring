@@ -5,8 +5,7 @@ import { fetchPatientReadings } from "../api/readings.js";
 import TrendChart from "../components/TrendChart.jsx";
 import { toTrendCharts } from "./detail.js";
 
-export default function PatientDetail({ apiBaseUrl, getIdToken }) {
-  const [patientId, setPatientId] = useState(PATIENT_IDS[0]);
+export default function PatientDetail({ apiBaseUrl, getIdToken, patientId = PATIENT_IDS[0], onSelectPatient }) {
   const [response, setResponse] = useState(null);
   const [failedPatientId, setFailedPatientId] = useState(null);
 
@@ -27,17 +26,15 @@ export default function PatientDetail({ apiBaseUrl, getIdToken }) {
   const failed = failedPatientId === patientId;
 
   return (
-    <section aria-label="Patient detail" className="patient-detail">
-      <label htmlFor="trend-patient">Patient</label>{" "}
-      <select
-        id="trend-patient"
-        value={patientId}
-        onChange={(event) => setPatientId(event.target.value)}
-      >
-        {PATIENT_IDS.map((id) => (
-          <option key={id} value={id}>{id}</option>
-        ))}
-      </select>
+    <section id="patient-trends" aria-label="Patient detail" className="patient-detail">
+      <div className="section-heading">
+        <div><p className="eyebrow">Review</p><h2>Patient trends</h2></div>
+        <label className="select-field" htmlFor="trend-patient">Patient
+          <select id="trend-patient" value={patientId} onChange={(event) => onSelectPatient?.(event.target.value)}>
+            {PATIENT_IDS.map((id) => <option key={id} value={id}>{id}</option>)}
+          </select>
+        </label>
+      </div>
       {failed && (
         <p role="status">
           {readings === null
