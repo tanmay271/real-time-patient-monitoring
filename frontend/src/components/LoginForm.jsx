@@ -12,28 +12,24 @@ export default function LoginForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} aria-busy={busy}>
-      <p>
-        <label>
-          Email address
-          <input name="email" type="email" autoComplete="username" required />
-        </label>
-      </p>
-      <p>
-        <label>
-          Password
+    <form className="login-form" onSubmit={handleSubmit} aria-busy={busy}>
+      <label>
+        <span>Email address</span>
+        <input name="email" type="email" autoComplete="username" placeholder="you@example.com" required />
+      </label>
+      <label>
+        <span>Password</span>
           <input
             name="password"
             type="password"
             autoComplete="current-password"
             required
           />
-        </label>
-      </p>
-      <button type="submit" disabled={busy}>
+      </label>
+      <button className="primary-button" type="submit" disabled={busy}>
         {busy ? "Please wait…" : "Sign in"}
       </button>
-      {errorMessage && <p role="alert">{errorMessage}</p>}
+      {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
     </form>
   );
 }

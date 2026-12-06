@@ -870,14 +870,14 @@ def test_the_app_gates_the_dashboard_behind_the_session():
     # inside the signed-in branch and nowhere else. Checking only that it comes
     # after the login form would still pass if it were moved out of the branch
     # altogether.
-    marker = "AUTH_STATUS.SIGNED_IN"
+    marker = "{status === AUTH_STATUS.SIGNED_IN && ("
     assert marker in text
     before, _, after = text.partition(marker)
     assert "<PatientOverview" not in before, (
         "the dashboard is rendered before the signed-in branch is entered"
     )
     assert "<PatientOverview" in after
-    assert "<LoginForm" in before or "<LoginForm" in text.split(marker)[0], text
+    assert "<LoginForm" in before
     assert text.index("<LoginForm") < text.index("<PatientOverview"), (
         "the dashboard must be reachable only from the signed-in branch"
     )

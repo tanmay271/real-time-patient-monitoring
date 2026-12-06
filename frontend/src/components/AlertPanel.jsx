@@ -1,10 +1,11 @@
 import StatusLabel from "./StatusLabel.jsx";
+import { alertRuleLabel, utcLabel } from "./display.js";
 
 export default function AlertPanel({ rows, loaded, failed = false, unusable = 0, acknowledged = false, renderAction }) {
   const title = acknowledged ? "Acknowledged alerts" : "Active alerts";
   return (
     <section aria-label={title} className="alert-panel">
-      <h2>{title}</h2>
+      <div className="alert-panel__heading"><h3>{title}</h3>{loaded && <span>{rows.length} shown</span>}</div>
       {failed && (
         <p role="status">
           {loaded
@@ -20,10 +21,10 @@ export default function AlertPanel({ rows, loaded, failed = false, unusable = 0,
         ) : acknowledged ? (
           <p>No acknowledged alerts.</p>
         ) : (
-          <p>No active alerts.</p>
+          <p>No active alerts. Patient status still reflects the latest reading.</p>
         )
       ) : (
-        <table>
+        <div className="alert-table-scroll"><table>
           <caption>Alerts by severity and creation time</caption>
           <thead>
             <tr>
@@ -41,15 +42,15 @@ export default function AlertPanel({ rows, loaded, failed = false, unusable = 0,
               <tr key={row.alert_id}>
                 <td><StatusLabel status={row.severity} /></td>
                 <td>{row.patient_id}</td>
-                <td>{row.rule}</td>
-                <td>{row.created_at}</td>
+                <td>{alertRuleLabel(row.rule)}</td>
+                <td><time dateTime={row.created_at}>{utcLabel(row.created_at)}</time></td>
                 {acknowledged && <td>{row.acknowledged_by}</td>}
-                {acknowledged && <td>{row.acknowledged_at}</td>}
+                {acknowledged && <td><time dateTime={row.acknowledged_at}>{utcLabel(row.acknowledged_at)}</time></td>}
                 {renderAction && <td>{renderAction(row)}</td>}
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   );

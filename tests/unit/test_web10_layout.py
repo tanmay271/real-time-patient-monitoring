@@ -55,11 +55,12 @@ def test_base_text_is_projector_sized():
 
 
 def test_page_width_is_capped_for_wide_screens():
-    assert "max-width: 1600px" in css_block("main")
+    assert "max-width: 1600px" in css_block(".app-shell")
 
 
 def test_no_horizontal_scroll_is_forced():
-    assert not re.search(r"overflow(?:-x)?:\s*(?:scroll|auto)", read(STYLES))
+    assert not re.search(r"overflow(?:-x)?:\s*(?:scroll|auto)", css_block(".app-shell"))
+    assert "overflow-x: auto" in css_block(".alert-table-scroll")
 
 
 # --- layout decisions ---------------------------------------------------------
@@ -67,7 +68,8 @@ def test_no_horizontal_scroll_is_forced():
 def test_patient_cards_share_one_row_through_a_grid():
     block = css_block(".patient-overview")
     assert "display: grid" in block
-    assert re.search(r"grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(15rem,\s*1fr\)\)", block)
+    assert re.search(r"grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)", block)
+    assert "grid-template-columns: 1fr" in media_block("max-width: 720px")
 
 
 def test_trend_charts_are_two_per_row_and_one_on_narrow_windows():
@@ -78,13 +80,11 @@ def test_trend_charts_are_two_per_row_and_one_on_narrow_windows():
 
 def test_reading_time_never_breaks_mid_value_on_narrow_cards():
     assert "white-space: nowrap" in css_block(".patient-card time")
-    narrow = media_block("max-width: 1300px")
-    assert ".patient-card dl > div:has(time)" in narrow
+    assert "flex-wrap: wrap" in css_block(".patient-card__reading")
 
 
 def test_session_bar_sits_on_the_heading_line():
-    assert "position: absolute" in css_block(".session-bar")
-    assert "width: fit-content" in css_block("h1")
+    assert "display: flex" in css_block(".page-heading")
     assert 'className="session-bar"' in read(APP_JSX)
 
 
@@ -104,9 +104,10 @@ def test_visible_keyboard_focus():
 
 
 def test_status_is_not_conveyed_by_colour_alone():
-    # WEB-03: the stylesheet must not colour status labels instead of the
-    # text-and-icon StatusLabel; no rule targets status by colour.
-    assert not re.search(r"(critical|warning)[^{]*\{[^}]*(?:color|background)", read(STYLES), re.I)
+    label = read(SRC / "components" / "StatusLabel.jsx")
+    for status in ("normal", "warning", "critical"):
+        assert f'["{status}", {{ icon:' in label
+        assert f"status-label--${{status}}" in label
 
 
 # --- the layout preview is development-only -------------------------------------

@@ -69,13 +69,17 @@ export default function ActiveAlerts({ apiBaseUrl, getIdToken }) {
   }
 
   return (
-    <>
-      <label htmlFor="alert-list">Alert list</label>{" "}
-      <select id="alert-list" value={status} onChange={(event) => setStatus(event.target.value)}>
-        <option value={ACTIVE_STATUS}>Active</option>
-        <option value={ACKNOWLEDGED_STATUS}>Acknowledged</option>
-      </select>
-      <p role="status">{feedback}</p>
+    <section className="alert-workspace" aria-label="Alert queue">
+      <div className="section-heading">
+        <div><p className="eyebrow">Respond</p><h2>Alert queue</h2></div>
+        <label className="select-field" htmlFor="alert-list">Alert list
+          <select id="alert-list" value={status} onChange={(event) => setStatus(event.target.value)}>
+            <option value={ACTIVE_STATUS}>Active</option>
+            <option value={ACKNOWLEDGED_STATUS}>Acknowledged</option>
+          </select>
+        </label>
+      </div>
+      {feedback && <p className="action-feedback" role="status">{feedback}</p>}
       <AlertPanel
         rows={rows}
         loaded={alerts !== null}
@@ -93,6 +97,6 @@ export default function ActiveAlerts({ apiBaseUrl, getIdToken }) {
           </button>
         )}
       />
-    </>
+    </section>
   );
 }

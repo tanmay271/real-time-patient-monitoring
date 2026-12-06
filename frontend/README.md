@@ -83,15 +83,17 @@ npm run preview
 
 ## Layout check at presentation viewport sizes (`WEB-10`)
 
-The dashboard is laid out for the presentation laptop and a projector: three
-patient cards in one row, the active alerts below them, then the four trend
-charts in a 2 x 2 grid. It works from 1024 x 768 to 1920 x 1080 without
-horizontal scrolling.
+The dashboard puts three patient summaries first, the alert queue next, and
+the four trend charts in a 2 x 2 grid below. Patient status uses text and a
+symbol as well as colour. Select a patient ID to jump to that patient's trends.
+The page fits 1024 x 768 through 1920 x 1080 without horizontal scrolling;
+wide alert tables can scroll within their panel.
 
 To check the layout without a stack or a sign-in, run `npm run dev` and open
 `http://localhost:5173/layout-preview.html`. That page renders the real
 dashboard with synthetic data and a stand-in sign-in session; it makes no
-network requests and is not part of `npm run build`.
+network requests and is not part of `npm run build`. Add `?signed_out=1` to
+inspect the sign-in screen without a Cognito user.
 
 During `TST-11` rehearsal, open the deployed dashboard on the actual
 presentation laptop connected to the projector. Record the resolution and
