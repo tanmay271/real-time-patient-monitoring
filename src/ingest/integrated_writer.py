@@ -155,7 +155,7 @@ def _classify_existing(db, tables, reading):
 
 def write_reading(tables, reading):
     """Store an accepted current reading with its alert effects in one transaction."""
-    db = boto3.resource("dynamodb")
+    db = writer.get_dynamodb_resource()
     patient_table = db.Table(tables["patients"])
     history_table = db.Table(tables["readings"])
     for _ in range(4):
