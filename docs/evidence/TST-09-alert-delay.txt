@@ -1,0 +1,42 @@
+TST-09 evidence: SC-3 alert creation delay
+Register row: PERF-SC3 in tests/test-plan.md
+Captured: 2026-12-06 UTC
+Stack: patient-monitoring-tanmay-tst09, us-east-1
+All patients and readings are synthetic. Thresholds are project settings.
+
+Method
+- Deployed the current application to a fresh, isolated task stack.
+- Sent two critical low-SpO2 readings for each of P001, P002 and P003 to the
+  deployed signed POST /readings route. Each response accepted its one reading.
+- The first reading started a monotonic clock. The second arrived five seconds
+  later, matching the simulator's default interval and the rule's two-reading
+  debounce. The reported delay includes that interval and HTTP processing.
+- Queried the active low-SpO2 alert on GSI1, then read its base row consistently.
+  Stopped the clock only when the stored row had the expected patient, rule,
+  critical severity, active status and creation timestamp. GSI1 propagation
+  can add time to the observation; the reported delay is conservative for
+  actual alert creation.
+- SC-3 requires each stored alert within 10 seconds of the first qualifying
+  reading. UTC times below are the generated readings and observed stored row;
+  elapsed time comes from the monotonic clock.
+
+P001: first 2026-12-06T04:11:43.013Z; second 2026-12-06T04:11:48.013Z
+      observed 2026-12-06T04:11:48.247Z; created_at 2026-12-06T04:11:47Z
+      elapsed 5.234 s; MET
+P002: first 2026-12-06T04:11:48.247Z; second 2026-12-06T04:11:53.248Z
+      observed 2026-12-06T04:11:53.468Z; created_at 2026-12-06T04:11:52Z
+      elapsed 5.221 s; MET
+P003: first 2026-12-06T04:11:53.468Z; second 2026-12-06T04:11:58.469Z
+      observed 2026-12-06T04:11:58.679Z; created_at 2026-12-06T04:11:58Z
+      elapsed 5.211 s; MET
+
+Result: 3/3 met SC-3. Maximum observed delay: 5.234 s (<10 s).
+
+Verification
+python -m pytest tests/unit/test_tst09_alert_delay.py -q -p no:cacheprovider
+3 passed. The focused tests cover the clock, valid reading shape, the 10 s
+failure result and rejection of an alert before the second reading.
+
+Teardown
+The isolated stack was deleted after measurement and its absence verified.
+The temporary signing grant should be removed by the IAM user owner.
