@@ -235,4 +235,10 @@ the passing one.
 
 Teardown
 --------
-Recorded when the stack is deleted.
+The temporary Cognito user was deleted, then the three published frontend
+objects were removed from the stack's bucket so CloudFormation could delete
+the bucket itself, then the stack was deleted with sam delete, which reported
+"Deleted successfully". A following stack lookup returned "Stack with id
+patient-monitoring-tanmay-tst07 does not exist", confirming the stack and
+every resource in it is gone. The shared SAM artifact bucket was left in
+place, as infra/README.md ("Teardown") requires.
