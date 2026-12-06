@@ -1,11 +1,16 @@
 """Commit a reading, current alert state, and alert lifecycle changes together."""
 
 from datetime import UTC, datetime
+import random
+import time
 import boto3
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
 from ingest import alert_store, alerts, config, debounce, writer
+
+
+MAX_TRANSACTION_ATTEMPTS = 8
 
 
 def _previous_readings(table, reading, count):
@@ -158,7 +163,7 @@ def write_reading(tables, reading):
     db = writer.get_dynamodb_resource()
     patient_table = db.Table(tables["patients"])
     history_table = db.Table(tables["readings"])
-    for _ in range(4):
+    for attempt in range(MAX_TRANSACTION_ATTEMPTS):
         patient = patient_table.get_item(
             Key={"patient_id": reading["patient_id"]}, ConsistentRead=True
         ).get("Item", {})
@@ -168,8 +173,14 @@ def write_reading(tables, reading):
                 reading,
             )
 
-        previous = _previous_readings(
-            history_table, reading, max(0, config.DEBOUNCE_ABNORMAL_READINGS - 1)
+        # A normal reading cannot qualify an alert, so its debounce update
+        # needs only the patient snapshot. Avoid a history query on the common
+        # path while retaining the same query for abnormal rule windows.
+        previous = (
+            _previous_readings(
+                history_table, reading, max(0, config.DEBOUNCE_ABNORMAL_READINGS - 1)
+            )
+            if alerts.evaluate_reading(reading) else []
         )
         try:
             _new_reading_transaction(db, tables, reading, patient, previous)
@@ -181,6 +192,17 @@ def write_reading(tables, reading):
             if existing is not None:
                 return existing
             reasons = exc.response.get("CancellationReasons", [])
-            if not any(reason.get("Code") in ("ConditionalCheckFailed", "TransactionConflict") for reason in reasons):
+            # A failed alert condition is a real write failure. Only a
+            # conflicting history key, changed patient snapshot, or DynamoDB
+            # transaction conflict can settle after another attempt.
+            if any(reason.get("Code") == "ConditionalCheckFailed" for reason in reasons[2:]):
                 raise
-    raise RuntimeError("reading transaction did not settle after retries")
+            retryable = any(reason.get("Code") == "TransactionConflict" for reason in reasons)
+            retryable |= any(
+                reason.get("Code") == "ConditionalCheckFailed" for reason in reasons[:2]
+            )
+            if not retryable:
+                raise
+            if attempt == MAX_TRANSACTION_ATTEMPTS - 1:
+                raise RuntimeError("reading transaction did not settle after retries") from exc
+            time.sleep(random.uniform(0, min(0.25, 0.01 * 2**attempt)))
