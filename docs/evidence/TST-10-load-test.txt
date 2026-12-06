@@ -1,0 +1,231 @@
+TST-10 evidence: SC-4 sustained ingestion load test
+Register row: PERF-SC4 in tests/test-plan.md
+Captured: 2026-12-05 (Run 1), 2026-12-06 (quota probe and signed reruns), UTC
+Testers: Pen3753 (Run 1), Tanmay (quota investigation)
+Target: SC-4, sustained ingestion throughput, ~100 readings/s
+(docs/architecture.md section 1). The unit is defined in section 8: 100
+readings per second batched three per request is ~34 requests per second.
+Code under test: tests/load/load_test.py against src/ingest/handler.py
+API URLs, account ID and API IDs are redacted here and were never written to
+a file in the repository. All data is synthetic (P001, P002, P003).
+
+Verdict
+-------
+NOT MET. Two signed POST /readings runs after FIX-ING-01 stopped on HTTP 503
+before the 30-second target. The account reported a limit of 10 concurrent
+Lambda executions. The direct-invoke probe below reproduced throttling at
+that limit. SC-4 needs another run after capacity or request latency is fixed.
+
+Run 1 - first measurement, 2026-12-05, before FIX-ING-01
+--------------------------------------------------------
+Recorded by Pen3753 and preserved verbatim. This run predates FIX-ING-01
+(merged as 911303d), which stopped the writers rebuilding the DynamoDB
+resource on every write, so its latency figures no longer describe the code.
+
+  python tests/load/load_test.py \
+    --target-rps 10 \
+    --batch-size 3 \
+    --duration 5 \
+    --timestamp-offset-seconds 7200 \
+    --profile padmin
+
+  This baseline failed at a 30 readings/s target. It predates FIX-ING-01.
+
+  === TST-10 (SC-4) Ingestion Load Test Report ===
+  Lambda quota check  : ConcurrentExecutions=10, UnreservedConcurrentExecutions=10
+  Unit definition     : 10.0 req/s x 3 readings/req = 30.0 readings/s
+  Stop conditions     : max_throttles=0 (HTTP 429/503), max_consecutive_errors=5, max_error_rate=10% (after 20 req), max_duration=300s
+  Started (UTC)       : 2026-12-05T23:03:49Z
+  Ended (UTC)         : 2026-12-05T23:03:52Z
+  Elapsed             : 3.152 s
+  Run status          : stopped: AWS throttling detected (HTTP 503; throttles=1)
+
+  --- Request & Reading Counts ---
+  Total requests      : 25
+  HTTP 200 OK         : 24
+  HTTP status counts  : 200:24, 503:1
+  Network/JSON errors : none
+  Readings submitted  : 75
+  Readings accepted   : 72
+  Readings rejected   : 0 (conflicts=0, invalid=0)
+  Readings duplicate  : 0
+
+  --- Latency (ms) ---
+  min=38.4  mean=869.4  p50=790.3  p95=1326.7  p99=1393.6  max=1409.2
+
+  --- Throughput Calculation ---
+  Completed req/s     : 25 / 3.152 = 7.93 req/s
+  Accepted readings/s : 72 / 3.152 = 22.84 readings/s
+  SC-4 (~100 r/s)     : NOT MET
+
+What the 503 is
+---------------
+API Gateway returned one HTTP 503 and the harness stopped on it, because the
+documented stop conditions set max_throttles=0 (any 429 or 503 ends the run).
+The 503 is not an application response: no project code runs for it, and it
+carries no project error envelope. It is how an HTTP API reports that it could
+not hand the request to the function, and here the reason is Lambda refusing
+the invocation for want of concurrency.
+
+That reading was confirmed directly, below, by invoking the ingest function
+itself and bypassing API Gateway completely.
+
+Quota probe, 2026-12-06, after FIX-ING-01
+-----------------------------------------
+Stack: isolated short-lived stack patient-monitoring-tanmay-tst10
+(Env=tanmay-tst10) in us-east-1, deployed from infra/template.yaml at main
+911303d and seeded with scripts/seed.py. No other contributor's simulator
+wrote to it.
+
+The probe invokes patient-monitoring-tanmay-tst10-ingest directly with the
+same three-reading batch the route delivers, with retries disabled so a
+refusal is visible instead of being retried away.
+
+Warm-up, 6 sequential invocations:
+
+  succeeded                  = 6 of 6
+  throttled                  = 0
+  invoke round trip (s)      = min 0.225, p50 0.253, max 2.367 (first, cold)
+
+So one request carrying three readings now costs about 0.25 s warm. Run 1
+measured p50 790 ms for the same work before FIX-ING-01.
+
+Burst, 120 invocations over 40 worker threads:
+
+  window (UTC)               = 2026-12-06T03:05:15.619Z to 03:05:18.188Z
+  succeeded                  = 10
+  refused, TooManyRequests   = 110
+  other errors               = none
+  accepted readings          = 30 of 360 offered
+  invoke round trip (s)      = min 0.555, p50 2.459, max 2.553
+
+Exactly ten invocations were accepted and every one of the remaining 110 was
+refused outright with TooManyRequestsException. Lambda does not queue past
+the concurrency limit, so the excess is rejected rather than delayed.
+
+Log cross-check for the same window, from the stack's own ingest log group:
+
+  START lines                      = 10
+  REPORT lines                     = 10
+  distinct log streams (containers)= 10
+  Init Duration lines (cold starts)= 9
+  handler duration (ms)            = 226, 1585, 1624, 1625, 1645, 1656,
+                                     1664, 1685, 1710, 1792
+  maximum overlapping executions   = 9
+
+Only ten invocations ever started: the other 110 left no trace in the
+function's logs, because they never reached it. Ten containers started from
+cold inside one burst, which is what inflates those handler durations well
+above the 226 ms warm figure.
+
+Account-wide concurrency ceiling observed: 10.
+
+This matches Run 1's quota check. A temporary TST-10 grant later allowed the
+scoped developer user to read ConcurrentExecutions=10 and
+UnreservedConcurrentExecutions=10 before the signed API reruns below.
+
+Why the current 10-execution limit matters
+------------------------------------------
+Concurrency needed is the arrival rate times the service time:
+
+  34 requests/s x 0.25 s per request = 8.5 executions, on average
+
+8.5 of an available 10 is 85 % utilisation with no headroom, and the average
+is the wrong number to plan against:
+
+- Arrivals are not perfectly spaced, so the instantaneous count crosses 10
+  routinely even when the average sits at 8.5. Every crossing is refused
+  immediately, and under the documented stop conditions the first refusal
+  ends the run.
+- A sustained run has to start its containers. The burst above shows nine
+  cold starts at about 0.3 s of initialisation each, so demand early in a run
+  is several times the steady-state figure.
+- The quota is account-wide and unreserved. Dashboard requests and other
+  contributors' stacks can also consume those executions.
+
+A run at the deployed 256 MB setting and the current quota did not complete.
+Faster request handling or a higher quota could change that result.
+FIX-ING-01 reduced warm request time from about 790 ms in Run 1 to about
+250 ms in the direct-invoke probe, but the signed reruns below still stopped.
+
+Capacity option
+---------------
+  Service        : AWS Lambda
+  Quota name     : Concurrent executions
+  Quota code     : L-B99A9384
+  Region         : us-east-1
+  Current value  : 10
+  Suggested request: 100
+
+The account owner can request a higher quota. The value 100 is a proposal,
+not a measured minimum. A performance change is another option. Either
+route needs another signed 30-second run before SC-4 can be reported as met.
+
+Earlier signed API access block (resolved)
+------------------------------------------
+Before the TST-10 grant, the signing user had execute-api:Invoke only for the
+deleted TST-07 stack. Its different API ID did not cover this task stack.
+
+Measured, not assumed: the same signing code and the same credentials
+returned 200 {"accepted": 1, "rejected": 0, "duplicate": 0, "errors": []} on
+the TST-07 API earlier the same evening, and on this stack's API returned
+
+  HTTP 403 {"message":"Forbidden"}
+
+The account owner then added a temporary grant for this task stack's exact
+POST /readings method ARN. The signed reruns below reached the function.
+
+Signed API reruns after FIX-ING-01, 2026-12-06
+----------------------------------------------
+Command: python tests/load/load_test.py --api-url <REDACTED> --target-rps 34
+--batch-size 3 --duration 30 --profile pm-dev
+
+Both runs checked the Lambda quota first and used the deployed 256 MB ingest
+function. The stack was seeded before the runs. The tester generated distinct
+second-resolution timestamps within each run and stopped on the first 503.
+
+Run 2, 03:10:46 UTC: 0.670 s elapsed; 13 requests completed (10 HTTP 200,
+3 HTTP 503); 39 readings submitted, 30 accepted, 0 rejected and 0 duplicate.
+Accepted throughput before the stop: 44.77 readings/s. Latency p50 382.0 ms,
+p95 447.3 ms. SC-4 NOT MET.
+
+Run 3, 03:11:28 UTC, after Run 2 warmed containers: 1.671 s elapsed;
+49 requests completed (47 HTTP 200, 2 HTTP 503); 147 readings submitted,
+141 accepted, 0 rejected and 0 duplicate. Accepted throughput before the
+stop: 84.37 readings/s. Latency p50 272.6 ms, p95 426.8 ms. SC-4 NOT MET.
+
+CloudWatch recorded 57 START and 57 REPORT lines across these run windows.
+Their handler durations were 185.27 ms minimum, 249.44 ms median and
+435.87 ms maximum. The Lambda quota API reported 10 concurrent executions.
+The 503s did not become successful ingestion responses.
+
+These runs replay timestamped readings faster than wall-clock time. With only
+three patient IDs and a one-second history key, a 34-request/s run spans
+17 minutes of reading timestamps in 30 seconds. The measured mix of late and
+current-state writes depends on the stack's seeded state. This result does
+not establish throughput for the current-state path alone.
+
+A separate 512 MB diagnostic ran for 18.694 s at 100.09 accepted readings/s
+before stopping on one HTTP 503. It also returned one HTTP 500 and one
+reading-time conflict. The ingest log identified the 500 as RuntimeError,
+which integrated_writer.py raises after transaction retries are exhausted.
+The diagnostic reused a stack with prior readings, so the conflict's cause
+was not established. Function memory was restored to the template's 256 MB.
+This diagnostic is not an SC-4 pass.
+
+Stop conditions
+---------------
+The harness stops on the first HTTP 429 or 503, on authorization failures,
+after five consecutive errors, or above 10 % errors after 20 requests. It
+limits a run to 300 seconds and refuses to start without a quota result.
+SC-4 counts as met only after a completed run with zero errors, rejects and
+duplicates, and at least 100 accepted readings/s.
+
+Teardown
+--------
+The isolated patient-monitoring-tanmay-tst10 stack was deleted with sam delete,
+which reported "Deleted successfully". A follow-up CloudFormation lookup
+returned ValidationError; both Lambda functions and all three DynamoDB tables
+returned ResourceNotFoundException, and the frontend bucket returned 404.
+The shared SAM artifact bucket was left in place. The temporary IAM grant
+must be removed from user tanmay after this test.
