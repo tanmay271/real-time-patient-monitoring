@@ -132,6 +132,9 @@ class LoadSummary:
             self.stop_reason == "completed"
             and self.accepted_readings_per_sec >= 100.0
             and self.error_count == 0
+            and self.rejected == 0
+            and self.duplicate == 0
+            and self.accepted == self.readings_sent
         )
 
 
@@ -360,7 +363,9 @@ def _evaluate_stop_condition(
     stop: StopConditions,
 ) -> str | None:
     if outcome.status in (429, 503) and throttles > stop.max_throttles:
-        return f"AWS throttling detected (HTTP {outcome.status}; throttles={throttles})"
+        return f"HTTP {outcome.status} stop condition reached (count={throttles})"
+    if outcome.status in (401, 403):
+        return f"authorization failed (HTTP {outcome.status})"
     if consecutive_errors >= stop.max_consecutive_errors:
         return f"consecutive error threshold reached ({consecutive_errors})"
     if (
@@ -455,14 +460,14 @@ def run_load_test(
     check_quota: bool,
     timestamp_offset_seconds: int | None,
 ) -> LoadSummary:
-    if duration_seconds <= 0 or duration_seconds > stop.max_duration_seconds:
+    if duration_seconds < 1 or duration_seconds > stop.max_duration_seconds:
         raise ValueError(
             f"duration must be between 1 and {stop.max_duration_seconds} seconds"
         )
     if target_rps <= 0:
         raise ValueError("target_rps must be positive")
-    if not 1 <= batch_size <= 50:
-        raise ValueError("batch_size must be between 1 and 50")
+    if not 1 <= batch_size <= len(PATIENT_IDS):
+        raise ValueError("batch_size must be between 1 and 3 distinct patients")
 
     host, port, path, full_url = parse_readings_endpoint(api_url)
     session = botocore.session.Session(profile=profile)
@@ -477,6 +482,8 @@ def run_load_test(
         if check_quota
         else "skipped (--skip-quota-check)"
     )
+    if check_quota and quota_info.startswith("unavailable"):
+        raise RuntimeError(f"Lambda concurrency quota check {quota_info}")
 
     planned_batches = max(1, int(math.ceil(target_rps * duration_seconds)))
     now_utc = datetime.now(UTC)
@@ -644,18 +651,22 @@ def main(argv: list[str] | None = None) -> int:
         max_duration_seconds=args.max_duration,
     )
 
-    summary = run_load_test(
-        api_url=api_url,
-        target_rps=args.target_rps,
-        duration_seconds=args.duration,
-        batch_size=args.batch_size,
-        workers=args.workers,
-        timeout_seconds=args.timeout,
-        profile=args.profile,
-        stop=stop,
-        check_quota=not args.skip_quota_check,
-        timestamp_offset_seconds=args.timestamp_offset_seconds,
-    )
+    try:
+        summary = run_load_test(
+            api_url=api_url,
+            target_rps=args.target_rps,
+            duration_seconds=args.duration,
+            batch_size=args.batch_size,
+            workers=args.workers,
+            timeout_seconds=args.timeout,
+            profile=args.profile,
+            stop=stop,
+            check_quota=not args.skip_quota_check,
+            timestamp_offset_seconds=args.timestamp_offset_seconds,
+        )
+    except (ValueError, RuntimeError) as exc:
+        print(f"Load test cannot start: {exc}", file=sys.stderr)
+        return 2
     report = format_report(summary, stop)
     print(report)
     if args.output is not None:

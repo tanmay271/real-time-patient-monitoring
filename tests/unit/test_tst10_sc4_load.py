@@ -73,6 +73,17 @@ def test_stop_conditions_trigger_on_throttle_and_error_burst():
     )
     assert reason is not None and "consecutive" in reason
 
+    forbidden = load_test.RequestOutcome(ok=False, status=403, latency_ms=25.0)
+    reason = load_test._evaluate_stop_condition(
+        forbidden,
+        throttles=0,
+        consecutive_errors=1,
+        total_requests=1,
+        error_count=1,
+        stop=stop,
+    )
+    assert reason == "authorization failed (HTTP 403)"
+
 
 def test_report_redacts_api_url_and_calculates_sc4():
     summary = load_test.LoadSummary(
@@ -91,3 +102,33 @@ def test_report_redacts_api_url_and_calculates_sc4():
     report = load_test.format_report(summary, load_test.StopConditions())
     assert "102.00 readings/s" in report
     assert "SC-4 (~100 r/s)     : MET" in report
+
+    summary.rejected = 1
+    assert not summary.sc4_met
+
+
+def test_load_test_refuses_duplicate_patient_keys_and_missing_quota(monkeypatch):
+    common = dict(
+        api_url="https://example.test",
+        target_rps=34.0,
+        duration_seconds=30.0,
+        workers=32,
+        timeout_seconds=5.0,
+        profile=None,
+        stop=load_test.StopConditions(),
+        check_quota=True,
+        timestamp_offset_seconds=None,
+    )
+    with pytest.raises(ValueError, match="distinct patients"):
+        load_test.run_load_test(batch_size=4, **common)
+
+    class SessionWithoutQuota:
+        def get_credentials(self):
+            return object()
+
+    monkeypatch.setattr(load_test.botocore.session, "Session", lambda profile: SessionWithoutQuota())
+    monkeypatch.setattr(
+        load_test, "check_lambda_concurrency_quota", lambda session: "unavailable (AccessDeniedException)"
+    )
+    with pytest.raises(RuntimeError, match="quota check unavailable"):
+        load_test.run_load_test(batch_size=3, **common)
