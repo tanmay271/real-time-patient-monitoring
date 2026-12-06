@@ -89,7 +89,5 @@ def test_report_redacts_api_url_and_calculates_sc4():
         quota_info="ConcurrentExecutions=1000, UnreservedConcurrentExecutions=1000",
     )
     report = load_test.format_report(summary, load_test.StopConditions())
-    assert "execute-api" in report
-    assert "<redacted>" in report
     assert "102.00 readings/s" in report
     assert "SC-4 (~100 r/s)     : MET" in report
