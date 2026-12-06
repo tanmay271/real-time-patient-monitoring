@@ -8,6 +8,7 @@ from pathlib import Path
 import boto3
 import pytest
 from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
 from moto import mock_aws
 
 
@@ -197,3 +198,78 @@ def test_alert_put_failure_does_not_store_reading_or_advance_patient(stack, monk
         KeyConditionExpression=Key("patient_id").eq("P001")
     )["Items"]
     assert len(history) == 1
+
+
+def test_normal_readings_skip_history_query_but_abnormal_readings_use_it(stack, monkeypatch):
+    db, handler = stack
+    from ingest import integrated_writer
+
+    base = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=20)
+    original = integrated_writer._previous_readings
+    calls = []
+
+    def track_previous(table, reading, count):
+        calls.append(reading["reading_id"])
+        return original(table, reading, count)
+
+    monkeypatch.setattr(integrated_writer, "_previous_readings", track_previous)
+    assert _post(handler, _reading(1, base))["accepted"] == 1
+    assert calls == []
+    assert _post(handler, _reading(2, base, 88))["accepted"] == 1
+    assert calls == [_reading(2, base)["reading_id"]]
+    assert _patient(db)["consecutive_abnormal"] == Decimal(1)
+
+
+def test_patient_transaction_conflict_can_settle_after_four_attempts(stack, monkeypatch):
+    db, handler = stack
+    from ingest import integrated_writer
+
+    base = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=20)
+    original = integrated_writer._new_reading_transaction
+    calls = 0
+
+    def conflict_then_write(*args):
+        nonlocal calls
+        calls += 1
+        if calls <= 4:
+            raise ClientError({
+                "Error": {"Code": "TransactionCanceledException", "Message": "conflict"},
+                "CancellationReasons": [
+                    {"Code": "None"}, {"Code": "TransactionConflict"},
+                ],
+            }, "TransactWriteItems")
+        return original(*args)
+
+    monkeypatch.setattr(integrated_writer, "_new_reading_transaction", conflict_then_write)
+    assert _post(handler, _reading(1, base))["accepted"] == 1
+    assert calls == 5
+    assert _patient(db)["latest_reading_id"] == _reading(1, base)["reading_id"]
+    history = db.Table("alr05-readings").query(
+        KeyConditionExpression=Key("patient_id").eq("P001")
+    )["Items"]
+    assert len(history) == 1
+
+
+def test_alert_condition_failure_is_not_retried(stack, monkeypatch):
+    _, handler = stack
+    from ingest import integrated_writer
+
+    base = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=20)
+    assert _post(handler, _reading(1, base, 88))["accepted"] == 1
+    calls = 0
+
+    def alert_condition_failure(*args):
+        nonlocal calls
+        calls += 1
+        raise ClientError({
+            "Error": {"Code": "TransactionCanceledException", "Message": "alert collision"},
+            "CancellationReasons": [
+                {"Code": "None"}, {"Code": "None"},
+                {"Code": "ConditionalCheckFailed"},
+            ],
+        }, "TransactWriteItems")
+
+    monkeypatch.setattr(integrated_writer, "_new_reading_transaction", alert_condition_failure)
+    response = handler({"body": json.dumps({"readings": [_reading(2, base, 88)]})}, None)
+    assert response["statusCode"] == 500
+    assert calls == 1
