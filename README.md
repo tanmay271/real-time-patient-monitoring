@@ -49,92 +49,106 @@ Full design, task breakdown and execution order: **[`docs/architecture.md`](docs
 
 ## Status
 
-Early development. See `docs/architecture.md` §9 for the current wave.
+The ingest API, alert lifecycle, authenticated dashboard, and personal-stack
+deployment path are implemented. The remaining work and measured success
+criteria are tracked in [GitHub Issues](https://github.com/tanmay271/real-time-patient-monitoring/issues)
+and [`tests/test-plan.md`](tests/test-plan.md). In particular, the SC-4
+throughput target is still open in [#156](https://github.com/tanmay271/real-time-patient-monitoring/issues/156).
 
 ## Quick start
 
-Requirements: Python 3.13, Node 20, AWS SAM CLI, AWS credentials for the project
-account.
+These commands use PowerShell from the repository root. Install Python 3.13,
+Node 20, the AWS CLI, and the AWS SAM CLI. AWS steps require credentials for
+your own project stack in `us-east-1`.
 
-```bash
-git clone <repo-url> && cd real-time-patient-monitoring
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
+```powershell
+git clone https://github.com/tanmay271/real-time-patient-monitoring.git
+cd real-time-patient-monitoring
+python -m pip install -r requirements-dev.txt
+python simulator/simulator.py --scenario normal --iterations 2 --interval 0
 ```
 
-**Run the simulator locally, no AWS needed:**
+The last command prints two JSON batches without contacting AWS. For every
+scenario and the exact commands to run normal, falling-oxygen, and
+disconnected-device streams, use [`simulator/README.md`](simulator/README.md).
 
-```bash
-python simulator/simulator.py --scenario normal --iterations 2
-```
+### Deploy your own stack
 
-**Deploy your own stack:**
+The account administrator must first give your IAM identity the scoped
+deployment permissions described in [`infra/README.md`](infra/README.md).
+Choose your own IAM username as the `Env` value, never `demo`.
 
-```bash
+```powershell
+$env:AWS_PROFILE = Read-Host 'Your project AWS profile'
+$envName = Read-Host 'Your IAM username'
+$stack = "patient-monitoring-$envName"
 sam build -t infra/template.yaml
-sam deploy -t .aws-sam/build/template.yaml --stack-name patient-monitoring-<yourname> --region us-east-1 --resolve-s3 --capabilities CAPABILITY_IAM --parameter-overrides Env=<yourname>
+sam deploy -t .aws-sam/build/template.yaml --stack-name $stack --region us-east-1 --resolve-s3 --capabilities CAPABILITY_IAM --parameter-overrides "Env=$envName"
+python scripts/seed.py --stack-name $stack
 ```
 
-**Send readings to it:**
+Seeding creates sample data only when the records are absent. Use your own
+fresh stack; do not seed the shared demo stack. To send simulator readings,
+follow [`simulator/README.md`](simulator/README.md). `POST /readings` needs
+SigV4 signing and an `execute-api:Invoke` grant for this stack's exact method
+ARN. A Cognito dashboard account does not provide that permission.
 
-```bash
-python simulator/simulator.py --scenario falling_oxygen \
-                              --iterations 10 \
-                              --api-url "$API_URL"
+### View the dashboard
+
+Publish the frontend to your own stack from the repository root:
+
+```powershell
+.\scripts\deploy-frontend.ps1 -StackName $stack -Profile $env:AWS_PROFILE
 ```
 
-**Pause one device (disconnected-device demo):**
-
-```bash
-python simulator/simulator.py --scenario normal --iterations 12 \
-                              --pause-device DEV-P002-01 --pause-after 2 \
-                              --api-url "$API_URL"
-```
-
-`DEV-P002-01` sends two batches, then stops; `P001` and `P003` keep sending.
-At the default 5 s interval, `P002` shows `delayed` after 15 s without a
-reading and `disconnected` after 30 s.
-
-**Run the dashboard:**
-
-```bash
-cd frontend
-cp .env.example .env
-npm ci
-npm run dev
-```
-
-See [`frontend/README.md`](frontend/README.md) for Node 20 setup, build,
-preview, and hosting upload commands. Set the API base URL in
-`frontend/.env` (copied from `.env.example`) before local development.
-Dashboard sign-in is required. Set `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_USER_POOL_CLIENT_ID` in `frontend/.env`.
-
-**Tear down:**
-
-```bash
-sam delete --stack-name patient-monitoring-<yourname>
-```
+The script builds the app, uploads it to the stack's private S3 bucket,
+invalidates CloudFront, and prints the site address. Sign in with a user from
+that stack's Cognito pool. See [`docs/demo-users.md`](docs/demo-users.md) for
+administrator-created test-user setup. For local development and the layout
+preview, see [`frontend/README.md`](frontend/README.md). The deployed API
+allows browser requests from its CloudFront site, not from localhost.
 
 ## Seeding
 
-Seed the synthetic sample records into a personal or task-scoped stack only;
-do not use the long-lived or demo stack. A rerun never overwrites an existing
-item. The sample reading uses the patient's latest stored reading; if live
-ingestion has replaced it or it has expired, a rerun may add or skip a history
-row accordingly. The sample alert is a resolved lifecycle row.
-
-```bash
-python scripts/seed.py --stack-name patient-monitoring-<your-name>-<taskid>
-```
+`scripts/seed.py` adds three synthetic patient records, one reading, and one
+resolved alert to a fresh personal or task stack. A rerun does not overwrite
+existing items. Run it only for a stack you own; the shared demo stack has a
+separate release procedure.
 
 ## Tests
 
-```bash
-pytest tests/unit            # unit tests, no AWS
-pytest tests/integration     # requires a deployed stack
+```powershell
+python -m pytest tests/unit -q
+sam validate -t infra/template.yaml
+npm --prefix frontend ci
+npm --prefix frontend run build
 ```
 
-Test plan and evidence: [`tests/test-plan.md`](tests/test-plan.md)
+Unit tests use moto and do not call AWS. Live measurements require an isolated
+task stack and are recorded in [`tests/test-plan.md`](tests/test-plan.md) with
+their evidence. CI runs the unit suite, SAM validation, frontend build, and
+identifier guard on each PR.
+
+## Limits and teardown
+
+This application uses only invented patient IDs and readings. Its alert
+thresholds are educational settings, and it is not clinically validated. The
+dashboard needs Cognito sign-in; simulator requests need separate IAM signing.
+The SC-4 load test recorded a failure at the current account's Lambda
+concurrency limit; see [`docs/evidence/TST-10-load-test.txt`](docs/evidence/TST-10-load-test.txt)
+and [#156](https://github.com/tanmay271/real-time-patient-monitoring/issues/156).
+
+Delete your own test stack when finished. Confirm the exact stack name before
+running this command, and follow the verification steps in
+[`infra/README.md`](infra/README.md). Keep the shared SAM artifact bucket and
+the demo stack.
+
+```powershell
+sam delete --stack-name $stack --region us-east-1
+```
+
+Keep API URLs, Cognito IDs, and credentials out of committed files. Use stack
+outputs and a gitignored `frontend/.env` for local configuration.
 
 ## Team
 
