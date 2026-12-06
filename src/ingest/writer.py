@@ -147,6 +147,40 @@ def build_patient_update(reading):
     return "SET " + ", ".join(assignments), values
 
 
+def write_late_reading(tables, reading, db=None):
+    """Store history alone when a strongly read patient state is already newer."""
+    if db is None:
+        db = get_dynamodb_resource()
+    table = db.Table(tables["readings"])
+    put = {
+        "Item": build_reading_item(reading),
+        "ConditionExpression": (
+            "attribute_not_exists(patient_id) AND attribute_not_exists(reading_id)"
+        ),
+        "ReturnValuesOnConditionCheckFailure": "ALL_OLD",
+    }
+    for delay_ms in (0, 25, 50, 100):
+        if delay_ms:
+            time.sleep(random.randint(delay_ms // 2, delay_ms) / 1000)
+        try:
+            table.put_item(**put)
+            return True
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code")
+            if code == "TransactionConflictException" and delay_ms != 100:
+                continue
+            if code != "ConditionalCheckFailedException":
+                raise
+            old = exc.response.get("Item") or {}
+            old_id = _stored_value(old.get("reading_id"))
+            if old_id is None:
+                raise
+            if old_id != reading["reading_id"]:
+                raise ReadingCollision from None
+            _repair_patient(db, tables, old)
+            return False
+
+
 def write_reading(tables, reading):
     """Atomically store a new reading and advance current state if newer.
 
@@ -205,21 +239,6 @@ def write_reading(tables, reading):
             return False
         if reasons[1].get("Code") != "ConditionalCheckFailed":
             raise
-        # The patient already has an equal or newer reading. Store this late
-        # reading alone; the condition still protects its history key.
-        try:
-            db.Table(tables["readings"]).put_item(**{
-                key: value for key, value in put.items() if key != "TableName"
-            })
-        except ClientError as put_exc:
-            if put_exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
-                raise
-            old = put_exc.response.get("Item") or {}
-            old_id = _stored_value(old.get("reading_id"))
-            if old_id is None:
-                raise
-            if old_id != reading["reading_id"]:
-                raise ReadingCollision from None
-            _repair_patient(db, tables, old)
-            return False
+        # A newer patient update won the race. History is still retained.
+        return write_late_reading(tables, reading, db=db)
     return True

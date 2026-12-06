@@ -168,10 +168,7 @@ def write_reading(tables, reading):
             Key={"patient_id": reading["patient_id"]}, ConsistentRead=True
         ).get("Item", {})
         if patient.get("latest_reading_at", "") >= reading["timestamp"]:
-            return writer.write_reading(
-                {"patients": tables["patients"], "readings": tables["readings"]},
-                reading,
-            )
+            return writer.write_late_reading(tables, reading, db=db)
 
         # A normal reading cannot qualify an alert, so its debounce update
         # needs only the patient snapshot. Avoid a history query on the common
