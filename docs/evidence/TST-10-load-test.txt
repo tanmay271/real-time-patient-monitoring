@@ -11,10 +11,51 @@ a file in the repository. All data is synthetic (P001, P002, P003).
 
 Verdict
 -------
-NOT MET. Two signed POST /readings runs after FIX-ING-01 stopped on HTTP 503
-before the 30-second target. The account reported a limit of 10 concurrent
-Lambda executions. The direct-invoke probe below reproduced throttling at
-that limit. SC-4 needs another run after capacity or request latency is fixed.
+MET on the documented 30-second timestamp-replay test after the Lambda quota
+rose to 1,000 and late readings stopped attempting a patient-state transaction.
+The signed run accepted 3,060 of 3,060 readings at 101.33 readings/s with zero
+HTTP errors, rejects or duplicates. The replay limitation below still applies:
+this result does not establish 100 current-state updates per second.
+
+Repair verification, 2026-12-06
+--------------------------------
+The first full run after the quota increase returned 13 HTTP 500 responses
+out of 1,020 requests. It accepted 3,021 readings in 30.518 s, or 98.99/s.
+An isolated 10-second diagnostic run logged the DynamoDB cancellation codes
+for its failures: [None, TransactionConflict]. The temporary diagnostic field
+was removed before the final deployment.
+
+When a strong patient read already showed a newer timestamp, the integrated
+writer sent the late reading through the two-item history/patient transaction.
+Concurrent updates to that patient's current-state item cancelled some of
+those transactions. The repair stores known-late readings with a conditional
+history put alone. Exact retries remain duplicates and distinct readings at
+the same patient/second remain conflicts. Newer readings still use the atomic
+history, patient and alert transaction.
+
+A fresh-window 10-second signed stress run, with reading timestamps newer than
+the previous task-stack state, returned 340/340 HTTP 200 and accepted all
+1,020 submitted readings. It had zero rejects and duplicates. Its measured
+97.78 readings/s includes its completion tail; it is a diagnostic, not the
+30-second SC-4 measurement.
+
+Final signed 30-second run against the isolated SC-4 task stack:
+
+  python tests/load/load_test.py --api-url <REDACTED> \
+    --target-rps 34 --batch-size 3 \
+    --duration 30 --timestamp-offset-seconds 7200 --profile pm-dev
+
+  Lambda concurrency quota: 1,000
+  Started (UTC): 2026-12-06T08:59:33Z
+  Elapsed: 30.199 s
+  Run status: completed
+  Requests: 1,020 HTTP 200 of 1,020; no other HTTP or network errors
+  Readings: 3,060 submitted, 3,060 accepted, 0 rejected, 0 duplicate
+  Latency: p50 175.9 ms, p95 215.9 ms, p99 2,109.5 ms
+  Accepted throughput: 3,060 / 30.199 = 101.33 readings/s
+  SC-4: MET for the documented timestamp-replay test
+
+Earlier failed measurements and the quota investigation are preserved below.
 
 Run 1 - first measurement, 2026-12-05, before FIX-ING-01
 --------------------------------------------------------

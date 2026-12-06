@@ -143,6 +143,34 @@ def test_late_reading_keeps_current_alert_state(stack):
     assert _alerts(db) == []
 
 
+def test_late_reading_uses_history_only_and_keeps_retry_semantics(stack, monkeypatch):
+    db, handler = stack
+    from ingest import integrated_writer, writer
+
+    base = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=20)
+    newer = _reading(5, base)
+    older = _reading(1, base)
+    assert _post(handler, newer)["accepted"] == 1
+    current = _patient(db)
+
+    def no_transaction(*args, **kwargs):
+        raise AssertionError("late history must not update patient state")
+
+    monkeypatch.setattr(integrated_writer, "_new_reading_transaction", no_transaction)
+    monkeypatch.setattr(writer, "_transact_with_retry", no_transaction)
+    assert _post(handler, older)["accepted"] == 1
+    assert _post(handler, older)["duplicate"] == 1
+    collision = dict(older, reading_id="r-" + "f" * 32)
+    rejected = _post(handler, collision)
+    assert rejected["rejected"] == 1
+    assert rejected["errors"][0]["code"] == "READING_TIME_CONFLICT"
+    assert _patient(db) == current
+    history = db.Table("alr05-readings").query(
+        KeyConditionExpression=Key("patient_id").eq("P001")
+    )["Items"]
+    assert len(history) == 2
+
+
 def test_acknowledged_alert_is_not_recreated_during_the_same_episode(stack):
     db, handler = stack
     base = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=20)
