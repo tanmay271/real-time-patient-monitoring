@@ -151,7 +151,8 @@ def write_reading(tables, reading):
     """Atomically store a new reading and advance current state if newer.
 
     `tables` maps "patients" and "readings" to table names. The DynamoDB
-    resource is created per call so tests control region and credentials.
+    resource comes from get_dynamodb_resource(), so a warm Lambda container
+    reuses one client while tests still control region and credentials.
     A retry of the same key and reading ID returns False. A different reading
     at that key is rejected. A late reading is retained without moving the
     patient state backward. Other write failures leave neither item changed.
