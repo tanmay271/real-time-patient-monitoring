@@ -1,0 +1,36 @@
+python tests/load/load_test.py \
+  --target-rps 10 \
+  --batch-size 3 \
+  --duration 5 \
+  --timestamp-offset-seconds 7200 \
+  --profile padmin
+
+Evidence of current SC-4 load test failing at 30 readings/s, well short of required ~100 readings/s.
+
+=== TST-10 (SC-4) Ingestion Load Test Report ===
+Target endpoint     : POST https://<redacted>.execute-api.us-east-1.amazonaws.com/readings
+Lambda quota check  : ConcurrentExecutions=10, UnreservedConcurrentExecutions=10
+Unit definition     : 10.0 req/s x 3 readings/req = 30.0 readings/s
+Stop conditions     : max_throttles=0 (HTTP 429/503), max_consecutive_errors=5, max_error_rate=10% (after 20 req), max_duration=300s
+Started (UTC)       : 2026-12-05T23:03:49Z
+Ended (UTC)         : 2026-12-05T23:03:52Z
+Elapsed             : 3.152 s
+Run status          : stopped: AWS throttling detected (HTTP 503; throttles=1)
+
+--- Request & Reading Counts ---
+Total requests      : 25
+HTTP 200 OK         : 24
+HTTP status counts  : 200:24, 503:1
+Network/JSON errors : none
+Readings submitted  : 75
+Readings accepted   : 72
+Readings rejected   : 0 (conflicts=0, invalid=0)
+Readings duplicate  : 0
+
+--- Latency (ms) ---
+min=38.4  mean=869.4  p50=790.3  p95=1326.7  p99=1393.6  max=1409.2
+
+--- Throughput Calculation ---
+Completed req/s     : 25 / 3.152 = 7.93 req/s
+Accepted readings/s : 72 / 3.152 = 22.84 readings/s
+SC-4 (~100 r/s)     : NOT MET
